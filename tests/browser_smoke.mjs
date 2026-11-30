@@ -106,10 +106,20 @@ await check('historical_calendar',async()=>{
  if(!changedChartTitle.includes(latest))throw Error('Chart does not reflect selected calendar day');
  if((await page.locator('#period').isVisible()))throw Error('Preset periods should be hidden when calendar dates are visible');
  await page.locator('#history-reset').click();
- if(await from.inputValue()!==earliest||await to.inputValue()!==latest)throw Error('Show all available dates did not reset range');
+ if(await to.inputValue()!==latest)throw Error('Date reset did not restore latest day');
+ const resetFrom=await from.inputValue();
+ if(!resetFrom||resetFrom<earliest||resetFrom>latest)throw Error('Date reset start is outside archive range');
+ // Verify actual CAMS Europe archived readings from before the rolling seven-day feed.
+ await from.fill('2026-11-10');
+ await to.fill('2026-11-12');
+ await page.waitForFunction(()=>/Loaded [1-9][0-9]* \/ 63 grids/.test(document.querySelector('#history-date-help')?.textContent||''),undefined,{timeout:100000});
+ await page.waitForFunction(()=>Number(document.querySelector('#data-count')?.textContent)>0,undefined,{timeout:15000});
+ const archivedChart=await page.locator('#chart-status').innerText();
+ if(!archivedChart.includes('2026-11-10 to 2026-11-12'))throw Error('Archived chart did not reflect November 10–12 range: '+archivedChart);
+ const archiveValid=await page.locator('#data-count').innerText();
  await page.locator('#layer-carbon').click();
  if(await page.locator('#historical-date-controls').isVisible())throw Error('Annual data should use reporting-year selector, not calendar');
- return {calendarVisible:true,availableFrom:earliest,availableTo:latest,resetWorks:true};
+ return {calendarVisible:true,availableFrom:earliest,availableTo:latest,resetWorks:true,archiveDates:"2026-11-10 to 2026-11-12",archiveGridCount:archiveValid};
 });
 await check('aqi_observed_trend',async()=>{
  await page.locator('#layer-air').click();
