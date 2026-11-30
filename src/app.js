@@ -20,6 +20,7 @@ function setBase(name){if(currentTiles)map.removeLayer(currentTiles);tileErrors=
 }
 setBase("topo");
 map.createPane("air");map.getPane("air").style.zIndex=480;map.getPane("air").style.pointerEvents="auto";
+const aqiSvgRenderer=L.svg({pane:"air",padding:0.3});
 map.createPane("flood");map.getPane("flood").style.zIndex=410;
 map.createPane("river");map.getPane("river").style.zIndex=450;
 map.createPane("aqi-labels");map.getPane("aqi-labels").style.zIndex=465;
@@ -140,7 +141,7 @@ function renderAir(){
    for(const loc of sourceCells){
      const key=Number(loc.lat).toFixed(3)+","+Number(loc.lon).toFixed(3);
      if(forecastCells.has(key))continue;
-     const unavailable=L.rectangle([[loc.lat-.05,loc.lon-.05],[loc.lat+.05,loc.lon+.05]],{pane:"air",weight:.5,color:"#ffffff",fillColor:"#aab5ae",fillOpacity:opacity*.7});
+     const unavailable=L.rectangle([[loc.lat-.05,loc.lon-.05],[loc.lat+.05,loc.lon+.05]],{pane:"air",renderer:aqiSvgRenderer,interactive:true,weight:.5,color:"#ffffff",fillColor:"#aab5ae",fillOpacity:opacity*.7});
      unavailable.bindTooltip("AQI prediction unavailable at this grid location");
      unavailable.addTo(airLayer);
 
@@ -149,7 +150,7 @@ function renderAir(){
      const props=feature.properties||{},value=props.predictedValue==null?NaN:Number(props.predictedValue),b=band(value);
      if(b<0||!Number.isFinite(value))continue;
      count++;dataCount++;
-     const layer=L.geoJSON(feature,{pane:"air",interactive:true,style:{color:"#fff",weight:.5,fillColor:palette[b],fillOpacity:opacity}});
+     const layer=L.geoJSON(feature,{pane:"air",renderer:aqiSvgRenderer,interactive:true,style:{color:"#fff",weight:.5,fillColor:palette[b],fillOpacity:opacity}});
      layer.bindTooltip("Predicted AQI "+value.toFixed(1)+" · "+categories[b]);
      const selectedLocation=Number(props.sampleLatitude).toFixed(3)+", "+Number(props.sampleLongitude).toFixed(3);
      layer.bindPopup("Grid: "+selectedLocation+" · predicted European AQI "+value.toFixed(1)+" · "+categories[b]+" · "+timeText(props.predictionTime));
@@ -187,11 +188,11 @@ function renderAir(){
   const p=pointData(s);count++;
   const raw=p?.values?.european_aqi,reading=raw===null||raw===undefined?NaN:Number(raw);
   const b=band(reading);
-  if(b<0){const unavailable=L.rectangle([[s.lat-.05,s.lon-.05],[s.lat+.05,s.lon+.05]],{pane:"air",weight:.5,color:"#ffffff",fillColor:"#aab5ae",fillOpacity:opacity*.7});
+  if(b<0){const unavailable=L.rectangle([[s.lat-.05,s.lon-.05],[s.lat+.05,s.lon+.05]],{pane:"air",renderer:aqiSvgRenderer,interactive:true,weight:.5,color:"#ffffff",fillColor:"#aab5ae",fillOpacity:opacity*.7});
    unavailable.bindTooltip("AQI value unavailable for this selected time");unavailable.addTo(airLayer);
    continue;}
   dataCount++;
-  const rect=L.rectangle([[s.lat-.05,s.lon-.05],[s.lat+.05,s.lon+.05]],{pane:"air",weight:1,color:"#fff",fillColor:palette[b],fillOpacity:opacity,interactive:true,bubblingMouseEvents:false});
+  const rect=L.rectangle([[s.lat-.05,s.lon-.05],[s.lat+.05,s.lon+.05]],{pane:"air",renderer:aqiSvgRenderer,weight:1,color:"#fff",fillColor:palette[b],fillOpacity:opacity,interactive:true,bubblingMouseEvents:false});
   rect.on("click",()=>showSample(s,p));
   rect.bindPopup("Grid: "+s.lat.toFixed(3)+", "+s.lon.toFixed(3)+" · European AQI "+Number(p.values.european_aqi).toFixed(1)+" · "+categories[b]+" · "+timeText(p.time));
   rect.bindTooltip("European AQI "+safe(p.values.european_aqi)+" · "+categories[b]);rect.addTo(airLayer);
