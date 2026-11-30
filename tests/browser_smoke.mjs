@@ -24,13 +24,14 @@ await check('aqi_cell_click_popup',async()=>{
  await page.locator('#time-view').selectOption('current');
  await page.waitForFunction(()=>document.querySelector('#data-count')?.textContent?.trim()==='63',undefined,{timeout:60000});
  await page.waitForFunction(()=>document.querySelectorAll('.leaflet-air-pane path').length>40,undefined,{timeout:20000});
+ await page.locator('#map').scrollIntoViewIfNeeded();
  const candidate=await page.evaluate(()=>{
   const map=document.querySelector('#map').getBoundingClientRect();
   const cells=[...document.querySelectorAll('.leaflet-air-pane path')];
   for(const cell of cells){
    const b=cell.getBoundingClientRect();
    const x=b.left+b.width/2,y=b.top+b.height/2;
-   if(b.width>5&&b.height>5&&x>map.left+80&&x<map.right-65&&y>map.top+45&&y<map.bottom-120)
+   if(b.width>5&&b.height>5&&x>map.left+80&&x<map.right-65&&y>map.top+45&&y<map.bottom-120&&y<window.innerHeight-30&&y>30&&x<window.innerWidth-30)
     return {x,y,box:{width:b.width,height:b.height},count:cells.length};
   }
   return null;
