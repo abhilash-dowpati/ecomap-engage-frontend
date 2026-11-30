@@ -13,8 +13,8 @@ await check('load',async()=>{
  return {title:await page.title(),mapPresent:true};
 });
 await check('aqi_model_forecast',async()=>{
- await page.waitForFunction(()=>document.querySelector('#mapped-count')?.textContent?.trim()==='63',{timeout:90000});
- await page.waitForFunction(()=>document.querySelector('#chart-status')?.textContent?.includes('prediction'),{timeout:70000});
+ await page.waitForFunction(()=>document.querySelector('#mapped-count')?.textContent?.trim()==='63',undefined,{timeout:90000});
+ await page.waitForFunction(()=>document.querySelector('#chart-status')?.textContent?.includes('prediction'),undefined,{timeout:70000});
  return {mapped:await page.locator('#mapped-count').innerText(),
   chart:await page.locator('#chart-status').innerText(),
   chartPaths:await page.locator('#trend-chart path').count()};
@@ -34,7 +34,7 @@ await check('flood_warning_panel',async()=>{
 await check('aqi_observed_trend',async()=>{
  await page.locator('#layer-air').click();
  await page.locator('#time-view').selectOption('historical');
- await page.waitForFunction(()=>document.querySelector('#trend-chart path')?.getAttribute('d')?.length>20,{timeout:30000});
+ await page.waitForFunction(()=>document.querySelector('#trend-chart path')?.getAttribute('d')?.length>20,undefined,{timeout:30000});
  return {chart:await page.locator('#chart-status').innerText(),paths:await page.locator('#trend-chart path').count()};
 });
 await page.screenshot({path:'ecomap-live-browser.png',fullPage:true});
