@@ -131,7 +131,15 @@ await check('historical_calendar',async()=>{
  await from.fill('2026-11-01');
  await to.fill('2026-11-30');
  await page.waitForFunction(()=>document.querySelector('#history-date-help')?.textContent?.includes('Loaded 63 / 63 grids with archived AQI values for 2026-11-01 to 2026-11-30'),undefined,{timeout:110000});
- await page.waitForFunction(()=>document.querySelector('#chart-footnote')?.textContent?.includes('hours plotted'),undefined,{timeout:20000});
+ await page.waitForFunction(()=>document.querySelector('#chart-footnote')?.textContent?.includes('hours plotted'),undefined,{timeout:20000}).catch(async error=>{
+  console.log("MONTH CHART DIAGNOSTIC",JSON.stringify({
+   html:await page.locator('#chart-footnote').innerText(),
+   status:await page.locator('#chart-status').innerText(),
+   chart:await page.locator('#trend-chart').innerText(),
+   source:await page.locator('#history-date-help').innerText(),
+   version:await page.evaluate(async()=>{const t=await (await fetch('/src/app.js',{cache:'no-store'})).text();return {hasCompleteMonthPlot:t.includes('const plotted=view==="historical"?points:points.slice(-168)'),hasAxisLabel:t.includes('axisLabel(t)')}})
+  }));throw error;
+ });
  const month=await page.locator('#chart-footnote').innerText();
  const chartSVG=await page.locator('#trend-chart').innerText();
  if(!/\b7[0-2][0-9]\b/.test(month))throw Error('Full month has been truncated: '+month);
