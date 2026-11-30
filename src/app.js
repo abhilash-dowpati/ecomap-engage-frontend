@@ -70,7 +70,7 @@ function dateLabel(ms){return new Date(ms).toISOString().slice(0,10)}
 function historyBounds(){
  const now=Date.now();
  if(selected==="air")return ["2023-10-01",dateLabel(now)];
- return [dateLabel(now-13*86400000),dateLabel(now)];
+ return [dateLabel(now-365*86400000),dateLabel(now)];
 }
 function selectedAQISamples(){
  return view==="historical"&&archivedAQIRange===selectedHistoryPeriod()&&archivedAQI?.length
@@ -144,7 +144,7 @@ function updateCalendar(){
  if(!to.value||to.value<min||to.value>max)to.value=max;
  $("history-date-help").textContent=(selected==="air"?
   "CAMS Europe model archive: October 2023 onward. Select up to 31 days at a time.":
-  "Environment Agency station history: last 14 days. Monitoring dates vary by station.")+
+  "River dates: select up to 31 days within the past year. Source may not retain older observations.")+
   " Available calendar dates: "+min+" to "+max+". No missing values are invented.";
 }
 function historyTarget(){
@@ -394,14 +394,24 @@ async function fetchRiverAndHistory(s){const latest=await latestReading(s);if(se
  info(s.name,["River: "+s.river,"Station reference: "+s.id,"Latest reading: "+(r&&Number.isFinite(Number(r.value))?r.value+" "+safe(latest.measure.unitName):"Unavailable"),"Observed: "+timeText(r?.dateTime),"Measurement: "+safe(latest.measure.qualifier),"Source: Environment Agency","Water-level reading alone does not establish flood risk."]);
  if(!s.id||s.id==="Unavailable"){drawChart(null,"No station reference available");return}
  try{
- const h=await getJSON(backend("/api/v1/river/history/"+encodeURIComponent(s.id)+"?days=14"),30000);
+ const daysSelected=Math.round((Date.parse($("history-to").value+"T00:00:00Z")-Date.parse($("history-from").value+"T00:00:00Z"))/86400000);
+ if(view==="historical"&&daysSelected>30){
+  drawChart(null,"Select 31 calendar days or fewer for this river station",
+    "EA historical readings are requested in one-month windows.");
+  return;
+ }
+ const historyPath=view==="historical"?
+   "/api/v1/river/history-range/"+encodeURIComponent(s.id)+"?start_date="+$("history-from").value+
+       "&end_date="+$("history-to").value:
+   "/api/v1/river/history/"+encodeURIComponent(s.id)+"?days=14";
+ const h=await getJSON(backend(historyPath),40000);
  if(selectedFeature?.station!==s)return;
  const points=(h.items||[]).map(x=>({time:new Date(x.observedAt).getTime(),value:Number(x.value)}))
  .filter(x=>Number.isFinite(x.time)&&Number.isFinite(x.value)&&inSelectedDates(x.time));
  const range=view==="historical"?selectedHistoryPeriod():"latest available";
  drawChart(points.length?points:null,
   points.length?"Official river observations · "+s.name+" · "+range:"No river observations · "+s.name+" · "+range,
-  "Environment Agency · "+points.length+" readings within "+range+"; source provides up to 14 recent days. Missing dates are not interpolated.");
+  "Environment Agency · "+points.length+" readings within "+range+"; official older records may be absent. Missing dates are not interpolated.");
  if(view==="forecast"){
   try{
    const result=await getJSON(backend("/api/v1/predictions/river/"+encodeURIComponent(s.id)+"?days=14"),45000);
