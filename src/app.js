@@ -92,9 +92,9 @@ function pointData(sample){if(view==="forecast")return null;const d=sample.data;
 }
 function legend(rows,title){const parent=$("legend-items");parent.replaceChildren();$("map-legend").querySelector("strong").textContent=title;for(const [name,color] of rows){const line=el("div",undefined,"legend-row");const s=el("span",undefined,"swatch");s.style.background=color;line.append(s,el("span",name));parent.append(line)}}
 function addAqiCellLabel(lat,lon,value,grade,predicted){
- const n=Number(value);
- if(!Number.isFinite(n)||n<0||!Number.isFinite(lat)||!Number.isFinite(lon))return;
- const label=Math.round(n).toString();
+ const n=value===null||value===undefined?NaN:Number(value);
+ if(!Number.isFinite(lat)||!Number.isFinite(lon))return;
+ const label=Number.isFinite(n)&&n>=0?Math.round(n).toString():"N/A";
  const abbreviation=grade<0?"N/A":categories[grade];
  // DivIcon is a non-interactive overlay; shaded cells remain selectable.
  const markup='<div class="aqi-grid-label '+(predicted?'aqi-prediction-label':'')+
@@ -112,8 +112,19 @@ function showSample(s,p){selectedFeature={kind:"air",sample:s,point:p};const a=N
 function renderAir(){
  AQILegend();let count=0,dataCount=0;const opacity=Number($("opacity").value)/100;
  if(view==="forecast"){
-   for(const feature of predictedAqiGrid?.features||[]){
-     const props=feature.properties||{},value=Number(props.predictedValue),b=band(value);
+   const forecastFeatures=predictedAqiGrid?.features||[];
+   const forecastCells=new Map(forecastFeatures.map(f=>[Number(f.properties?.sampleLatitude).toFixed(3)+","+Number(f.properties?.sampleLongitude).toFixed(3),f]));
+   const sourceCells=airSamples.length?airSamples:airPoints();
+   for(const loc of sourceCells){
+     const key=Number(loc.lat).toFixed(3)+","+Number(loc.lon).toFixed(3);
+     if(forecastCells.has(key))continue;
+     const unavailable=L.rectangle([[loc.lat-.05,loc.lon-.05],[loc.lat+.05,loc.lon+.05]],{pane:"air",weight:.5,color:"#ffffff",fillColor:"#aab5ae",fillOpacity:opacity*.7});
+     unavailable.bindTooltip("AQI prediction unavailable at this grid location");
+     unavailable.addTo(airLayer);
+     addAqiCellLabel(loc.lat,loc.lon,null,-1,true);
+   }
+   for(const feature of forecastFeatures){
+     const props=feature.properties||{},value=props.predictedValue==null?NaN:Number(props.predictedValue),b=band(value);
      if(b<0||!Number.isFinite(value))continue;
      count++;dataCount++;
      const layer=L.geoJSON(feature,{style:{color:"#fff",weight:.5,fillColor:palette[b],fillOpacity:opacity}});
@@ -136,8 +147,13 @@ function renderAir(){
    return;
  }
  for(const s of airSamples){
-  const p=pointData(s);if(!p)continue;count++;
-  const b=band(p.values.european_aqi);if(b<0)continue;dataCount++;
+  const p=pointData(s);count++;
+  const raw=p?.values?.european_aqi,reading=raw===null||raw===undefined?NaN:Number(raw);
+  const b=band(reading);
+  if(b<0){const unavailable=L.rectangle([[s.lat-.05,s.lon-.05],[s.lat+.05,s.lon+.05]],{pane:"air",weight:.5,color:"#ffffff",fillColor:"#aab5ae",fillOpacity:opacity*.7});
+   unavailable.bindTooltip("AQI value unavailable for this selected time");unavailable.addTo(airLayer);
+   addAqiCellLabel(s.lat,s.lon,null,-1,false);continue;}
+  dataCount++;
   const rect=L.rectangle([[s.lat-.05,s.lon-.05],[s.lat+.05,s.lon+.05]],{pane:"air",weight:.5,color:"#fff",fillColor:palette[b],fillOpacity:opacity,interactive:true});
   rect.on("click",()=>showSample(s,p));
   rect.bindTooltip("European AQI "+safe(p.values.european_aqi)+" · "+categories[b]);rect.addTo(airLayer);
