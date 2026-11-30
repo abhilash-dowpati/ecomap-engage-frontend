@@ -1,46 +1,55 @@
-# EcoMap Engage — Environmental Observatory Frontend
+# EcoMap Engage — Birmingham Environmental Observatory
 
-Live frontend (Railway): https://ecomap-engage-frontend-production.up.railway.app/
+Frontend: https://ecomap-engage-frontend-production.up.railway.app/
 
-FastAPI backend: https://ecomap-engage-backend-production.up.railway.app/docs
+Backend API: https://ecomap-engage-backend-production.up.railway.app/docs
 
-## Current implementation
+## Overview
 
-- Leaflet map centred on Birmingham and surroundings, Esri topographic tiles
-- River station search, river filter, map markers, popups and list view
-- Environment Agency river station observations via FastAPI `/api/v1/river/stations`
-- England-wide flood warnings in a separate panel via `/api/v1/floods` (not geographically filtered)
-- Open-Meteo **modelled** Birmingham-centre air-quality values via `/api/v1/air-quality/current`
-- Optional local-authority boundary from `/api/v1/boundaries`
-- Backend snapshot retrieval time and stale/cache indication; error handling and refresh
+Interactive three-column environmental monitoring prototype with Leaflet, historical data charts, source-labelled time views, and an official warnings sidebar. The interface is reconstructed from the prior project design and is not claimed to be a byte-for-byte copy.
 
-## Limitations
+## Implemented spatial layers
 
-This is a recreated frontend based on saved project material, **not a byte-for-byte recovery** of the previously hosted UI. Precise visual parity and browser-based integration checks have not yet been signed off.
+| Layer | Spatial unit | Source | Period |
+|---|---|---|---|
+| River monitoring | Environment Agency station points | Environment Agency | Latest readings, observed historical series (up to 14 recent days from API), experimental one-step forecast where validated |
+| Flood warnings | Official flood warning polygons | Environment Agency | Current alerts plus stored collection-time snapshot trends (not a complete archive) |
+| Air quality | Display sample rectangles centred on model query locations | Open-Meteo / CAMS Europe | Current, available historical model series and 72-hour model forecast |
+| Carbon emissions | Seven metropolitan local authority districts | DESNZ | Published annual emissions per capita; currently 2024 for all seven |
+| Waste management | Identical seven district boundaries | Defra | Household recycling rates for 2024/25 and verified 2023/24 district records where available |
 
-Carbon emissions, waste statistics, and waste facilities are not implemented in the backend and are clearly marked as planned. River observations should not be interpreted as official flood-risk judgements.
+The same district geometries and codes are reused for carbon and waste, with separate colour legends. Missing years and district values must remain unavailable. Display grid rectangles are illustrative sample positions, not original atmospheric grid cells. Annual statistics are **not live sensor readings**. Air quality values are model estimates.
 
-## Development
+## Files
 
-Static HTML/CSS/JavaScript, no build step.
-Run a local static server:
+- `index.html` — page layout, map, timeline controls, layer selectors, warning sidebar, chart container
+- `src/app.js` — Leaflet interactions, official data requests, choropleths, legends, time filters, chart rendering
+- `src/config.js` — backend API URL and settings
+- `src/styles.css` — responsive three-column layout
+- `Dockerfile` — Nginx static hosting
+- `.gitignore` — ignore local environment files
+
+Backend JSON datasets, Python API, dependencies and deployment configuration are in `abhilash-dowpati/ecomap-engage-backend`.
+
+## Reproduce
+
+Serve the frontend from a local HTTP server:
 
 ```sh
 python -m http.server 5173
 ```
 
-Visit http://localhost:5173, then inspect browser developer-console errors if environmental services are unavailable.
+Open `http://localhost:5173`. Configure the backend URL in `src/config.js`. No build step is required. Cross-origin requests require CORS support from FastAPI. Production deploys automatically on Railway when its GitHub source is updated.
 
-## Deployment
+## Data interpretation and limitations
 
-`Dockerfile` packages the static frontend with Nginx on port 80 for Railway. GitHub main is connected to Railway's `ecomap-engage-frontend` service. The public Railway-generated domain is linked to port 80.
+- A selected calendar date never implies an annual DESNZ or Defra observation was collected on that date. Reporting periods are calendar years for emissions and financial years for recycling.
+- The district comparison currently has one carbon year. A genuine multi-year carbon trend for each district requires more verified annual records from the full DESNZ historical dataset.
+- Historical Defra coverage is incomplete; one district may lack the earlier period.
+- Water-level forecasts use an experimental held-out evaluated model, where the server has sufficient continuous readings; they are not flood alerts.
+- Source failures, unavailable official geometry and missing observations should be reported rather than replaced with invented figures.
+- Map/source functionality and visual equivalence to the older version require a browser acceptance test.
 
-The backend base URL and API paths are in `src/config.js`. Cross-origin requests require a suitable CORS policy on FastAPI.
+## Dissertation reproducibility
 
-## Source provenance
-
-An earlier HTML snapshot was located in the user's project files; the original accompanying script was missing. This repository is an independently reconstructed implementation of currently available features, with source adapters mapped against the existing FastAPI repository. Do not present it as the complete recovered original.
-
-## Follow-on work
-
-Verify live map behaviour and source responses end-to-end, visually compare with the original design, and implement the three remaining environmental datasets. Add automated tests and a repeatable data quality audit before dissertation release.
+Document the source URLs, retrieval date, spatial identifiers, measurement units, date conventions, data coverage, missing-data handling, preprocessing and model evaluation in the dissertation. Check all university rules for authorship, external assistance and acknowledgements.
