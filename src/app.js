@@ -25,6 +25,7 @@ map.createPane("river");map.getPane("river").style.zIndex=450;
 const airLayer=L.layerGroup().addTo(map),riverLayer=L.layerGroup().addTo(map),floodLayer=L.layerGroup().addTo(map),featuresLayer=L.layerGroup();
 let selected="air",view="forecast",airSamples=[],riverStations=[],floodItems=[],hasAir=false,selectedFeature=null;
 let fetchedTimes={air:null,river:null,flood:null},requestNumber=0;
+let annualBoundary=null;
 const annualData={carbon:null,waste:null};
 const annualPaths={carbon:'/api/v1/carbon/emissions',waste:'/api/v1/waste/management'};
 const palette=["#25866b","#7bbf70","#e9c94c","#ed973d","#d84f52","#843f85"];
@@ -155,7 +156,14 @@ function showDataset(kind){
  info(title,infoLines);
  const pts=series.map((p,i)=>({time:Date.UTC(kind==="carbon"?Number(p.year):Number(String(p.period).slice(0,4)),0,1),value:Number(p.value),index:i})).filter(x=>Number.isFinite(x.time)&&Number.isFinite(x.value));
  setMsg("mapped-count","1");setMsg("data-count",String(pts.length));
- const pin=L.circleMarker(CENTER,{radius:13,color:"#ffffff",weight:3,fillColor:colour,fillOpacity:.88}).addTo(featuresLayer);
+ let pin;
+ if(annualBoundary?.features?.length){
+   pin=L.geoJSON(annualBoundary,{style:{color:colour,weight:2.5,fillColor:colour,fillOpacity:.15}});
+   pin.addTo(featuresLayer);
+ }else{
+   pin=L.circleMarker(CENTER,{radius:13,color:"#ffffff",weight:3,fillColor:colour,fillOpacity:.88}).addTo(featuresLayer);
+ }
+
  const card=document.createElement("div");card.append(el("strong","Birmingham-wide annual summary"),el("p",metricLabel+" · "+entry[yearKey]),el("p",Number(entry.value).toFixed(kind==="carbon"?2:1)+" "+unit),el("p","This marker identifies the local authority; it does not represent a monitoring point."));
  pin.bindPopup(card);pin.on("click",()=>info(title,infoLines));
  drawChart(pts,kind==="carbon"?"Annual emissions per capita":"Annual household recycling rate",
@@ -197,27 +205,97 @@ async function loadFloods(){try{let payload;try{payload=await getJSON(EA+"/id/fl
  if(!Array.isArray(payload.items))throw Error("Unexpected flood-warning format");floodItems=payload.items;fetchedTimes.flood=Date.now()/1000;updateFloods();
  }catch(e){setMsg("flood-status","Flood feed unavailable: "+e.message);$("warnings").replaceChildren();}}
 function warningGeometry(item){const area=item.floodAreaID||item.floodArea?.notation;if(!area)return null;return EA+"/id/floodAreas/"+encodeURIComponent(area)+"/polygon"}
-async function loadFloodPolygons(){floodLayer.clearLayers();const active=floodItems.filter(x=>[1,2,3].includes(Number(x.severityLevel))).slice(0,12);
- for(const warning of active){try{const url=warningGeometry(warning);if(!url)continue;const geometry=await getJSON(url,13000);if(!geometry?.type)continue;
- const severity=Number(warning.severityLevel),colour=severity===1?"#8b1538":severity===2?"#dc2626":"#d97706";
- L.geoJSON(geometry,{pane:"flood",style:{color:colour,fillColor:colour,weight:2,fillOpacity:.18}}).bindPopup("Official flood warning: "+safe(warning.description)).addTo(floodLayer);
- }catch{ /* One geometry failing never removes other warnings. */ }}
+async function loadFloodPolygons(){
+ // Prefer GeoJSON polygons from the FastAPI service; fallback to the official feed.
+ const severityColour=level=>Number(level)===1?"#8b1538":Number(level)===2?"#dc2626":"#d97706";
+ try{
+  const geo=await getJSON(backend("/api/v1/spatial/flood-areas?limit=35"),35000);
+  if(geo.type!=="FeatureCollection"||!Array.isArray(geo.features))throw Error("Invalid polygon collection");
+  floodLayer.clearLayers();
+  for(const feature of geo.features){
+   const level=feature.properties?.severityLevel;
+   L.geoJSON(feature,{pane:"flood",style:{color:severityColour(level),fillColor:severityColour(level),weight:2,fillOpacity:.2}})
+    .bindPopup("Official flood warning: "+safe(feature.properties?.description)+" · "+safe(feature.properties?.timeMessageChanged)).addTo(floodLayer);
+  }
+  if(geo.metadata?.unmappedWarnings)setMsg("flood-status",$("flood-status").textContent+" · Some boundaries unavailable");
+ }catch(err){
+  floodLayer.clearLayers();
+  const active=floodItems.filter(x=>[1,2,3].includes(Number(x.severityLevel))).slice(0,12);
+  for(const warning of active){
+   try{
+    const url=warningGeometry(warning);if(!url)continue;const geometry=await getJSON(url,13000);
+    if(!geometry?.type)continue;
+    const colour=severityColour(warning.severityLevel);
+    L.geoJSON(geometry,{pane:"flood",style:{color:colour,fillColor:colour,weight:2,fillOpacity:.18}})
+     .bindPopup("Official flood warning: "+safe(warning.description)).addTo(floodLayer);
+   }catch{ /* Keep other official warning areas on the map. */ }
+  }
+ }
 }
-async function loadRiver(){try{let raw;try{raw=await getJSON(backend(cfg.stationsPath||"/api/v1/river/stations"),25000)}catch{raw=await getJSON(EA+"/id/stations?parameter=level&lat=52.4862&long=-1.8904&dist=30&_limit=500",25000)}
- const items=raw.data?.items||raw.items;if(!Array.isArray(items))throw Error("Unexpected station format");
- riverStations=items.map(normalizeStation).filter(Boolean);fetchedTimes.river=Date.now()/1000;if(selected==="river")render();
- }catch(e){if(selected==="river")setMsg("refresh-note","River stations unavailable: "+e.message)}}
+async function loadRiver(){
+ try{
+  let collection;
+  try{collection=await getJSON(backend("/api/v1/spatial/river-points"),25000)}
+  catch{collection=null}
+  let items;
+  if(collection?.type==="FeatureCollection"&&Array.isArray(collection.features)){
+   items=collection.features.map(f=>{
+    const p=f.properties||{};const coordinates=f.geometry?.coordinates||[];
+    return {lat:Number(coordinates[1]),long:Number(coordinates[0]),label:p.name,riverName:p.river,
+      stationReference:p.stationReference,measures:p.measure?[p.measure]:[]}
+   });
+  }else{
+   let raw;
+   try{raw=await getJSON(backend(cfg.stationsPath||"/api/v1/river/stations"),25000)}
+   catch{raw=await getJSON(EA+"/id/stations?parameter=level&lat=52.4862&long=-1.8904&dist=30&_limit=500",25000)}
+   items=raw.data?.items||raw.items;
+  }
+  if(!Array.isArray(items))throw Error("Unexpected river point data");
+  riverStations=items.map(normalizeStation).filter(Boolean);
+  fetchedTimes.river=Date.now()/1000;
+  if(selected==="river")render();
+ }catch(e){if(selected==="river")setMsg("refresh-note","River monitoring stations unavailable: "+e.message)}
+}
 function airPoints(){const pts=[];for(let r=-3;r<=3;r++)for(let c=-4;c<=4;c++)pts.push({lat:Number((CENTER[0]+r*.1).toFixed(4)),lon:Number((CENTER[1]+c*.1).toFixed(4))});return pts}
-async function loadAir(){const points=airPoints();
- const query=new URLSearchParams({latitude:points.map(x=>x.lat).join(","),longitude:points.map(x=>x.lon).join(","),
- current:"european_aqi,pm2_5,pm10,nitrogen_dioxide,ozone",
- hourly:"european_aqi,pm2_5,pm10,nitrogen_dioxide,ozone",past_days:"7",forecast_days:"4",domains:"cams_europe",timeformat:"unixtime",timezone:"GMT"});
- try{const raw=await getJSON(AQ+"?"+query.toString(),45000);const results=Array.isArray(raw)?raw:points.length===1?[raw]:[];
- if(results.length!==points.length)throw Error("Unexpected CAMS grid response ("+results.length+" cells)");
- airSamples=points.map((p,i)=>({...p,data:results[i]}));hasAir=true;fetchedTimes.air=Date.now()/1000;
- if(selected==="air")render();
- setMsg("refresh-note",airSamples.length+" model sample locations refreshed · "+timeText(fetchedTimes.air)+". Annual carbon/waste statistics are separate.");
- }catch(e){setMsg("refresh-note","AQI map unavailable: "+e.message);hasAir=false;airSamples=[];if(selected==="air")render()}}
+async function loadAir(){
+ const points=airPoints();
+ try{
+  let values;
+  try{
+   const geo=await getJSON(backend("/api/v1/spatial/aqi-grid"),50000);
+   if(geo.type!=="FeatureCollection"||!Array.isArray(geo.features))throw Error("Invalid AQI GeoJSON");
+   values=geo.features.map(f=>({lat:Number(f.properties.sampleLatitude),lon:Number(f.properties.sampleLongitude),
+    data:{current:f.properties.current,hourly:f.properties.hourly}})).filter(x=>Number.isFinite(x.lat)&&Number.isFinite(x.lon));
+   if(!values.length)throw Error("AQI grid has no sample cells");
+   fetchedTimes.air=Date.parse(geo.metadata?.fetchedAt||"")/1000||Date.now()/1000;
+   if(geo.metadata?.stale)setMsg("refresh-note","AQI grid is using cached observations because the source is unavailable");
+  }catch{
+   // Direct source fallback, aligned with the original map's CAMS sampling grid.
+   const query=new URLSearchParams({latitude:points.map(x=>x.lat).join(","),longitude:points.map(x=>x.lon).join(","),
+    current:"european_aqi,pm2_5,pm10,nitrogen_dioxide,ozone",hourly:"european_aqi,pm2_5,pm10,nitrogen_dioxide,ozone",
+    past_days:"7",forecast_days:"4",domains:"cams_europe",timeformat:"unixtime",timezone:"GMT"});
+   const raw=await getJSON(AQ+"?"+query.toString(),45000);
+   const list=Array.isArray(raw)?raw:points.length===1?[raw]:[];
+   if(list.length!==points.length)throw Error("Unexpected CAMS model response");
+   values=points.map((p,i)=>({...p,data:list[i]}));
+   fetchedTimes.air=Date.now()/1000;
+  }
+  airSamples=values;hasAir=true;
+  if(selected==="air")render();
+  setMsg("refresh-note",airSamples.length+" spatial air-model cells · "+timeText(fetchedTimes.air)+
+   ". Point stations and official flood areas use separate layers.");
+ }catch(e){hasAir=false;airSamples=[];if(selected==="air")render();
+  setMsg("refresh-note","Modelled AQI grid unavailable: "+e.message)}
+}
+async function loadAnnualBoundary(){
+ try{
+  const response=await getJSON(backend(cfg.boundariesPath||"/api/v1/boundaries"),20000);
+  const geo=response.data||response;
+  if(geo.type!=="FeatureCollection"||!Array.isArray(geo.features)||!geo.features.length)throw Error("Missing authority boundary");
+  annualBoundary=geo;
+  if(selected==="carbon"||selected==="waste")render();
+ }catch{annualBoundary=null}
+}
 async function loadAnnual(kind){
  try{
   const data=await getJSON(backend(annualPaths[kind]),20000);
@@ -232,7 +310,7 @@ async function loadAnnual(kind){
  }
 }
 async function refresh(){const btn=$("refresh");btn.disabled=true;setMsg("refresh-note","Retrieving official and modelled environmental feeds…");
- await Promise.allSettled([loadRiver(),loadFloods(),loadAir(),loadAnnual('carbon'),loadAnnual('waste')]);loadFloodPolygons();btn.disabled=false}
+ await Promise.allSettled([loadRiver(),loadFloods(),loadAir(),loadAnnual('carbon'),loadAnnual('waste'),loadAnnualBoundary()]);await loadFloodPolygons();btn.disabled=false}
 $("basemap-select").addEventListener("change",e=>setBase(e.target.value));
 document.querySelectorAll(".layer-card").forEach(b=>b.addEventListener("click",()=>setLayer(b.dataset.layer)));
 $("time-view").addEventListener("change",e=>setView(e.target.value));
