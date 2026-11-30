@@ -19,6 +19,9 @@
   <div class="control-group"><label for="time-view">Time view</label><select id="time-view"><option value="current">Current / latest</option><option value="historical">Historical</option><option value="forecast" selected>Prediction / forecast</option></select></div>
   <div class="control-group"><label id="period-label" for="period">Forecast horizon</label><select id="period"><option value="24" selected>+24 hours</option><option value="48">+48 hours</option><option value="72">+72 hours</option></select></div>
   <div class="control-group"><label for="pollutant">Air-quality parameter</label><select id="pollutant"><option value="european_aqi">European AQI</option><option value="pm2_5">PM₂.₅</option><option value="pm10">PM₁₀</option><option value="nitrogen_dioxide">NO₂</option><option value="ozone">O₃</option></select></div>
+  <div class="control-group"><label for="history-from">Trend start date</label><input type="date" id="history-from" value="2023-01-01"></div>
+  <div class="control-group"><label for="history-to">Trend end date</label><input type="date" id="history-to" value="2026-11-30"></div>
+  <p id="date-range-note" class="smallprint">Date range filters available historical measurements. Carbon and waste are published annually.</p>
   <div class="control-group"><label for="opacity">Layer opacity</label><input id="opacity" type="range" min="10" max="85" value="43"></div>
   <label class="check"><input id="auto-refresh" type="checkbox" checked> Auto refresh every 5 min</label>
   <div class="rule"></div>
@@ -47,7 +50,7 @@
  <div id="feature-details" class="feature-details"><p>Choose a map feature to view information.</p></div>
  <div class="rule"></div>
  <div class="rail-label">OFFICIAL FLOOD FEED</div>
- <h3>West Midlands warnings</h3><div id="flood-status" class="smallprint">Loading official warnings…</div>
+ <h3>West Midlands warnings</h3><div id="flood-history-status" class="smallprint">Historical warning snapshots: checking available records…</div><div id="flood-status" class="smallprint">Loading official warnings…</div>
  <div id="warnings"></div>
  <div class="rule"></div>
  <h4>Data &amp; prediction methods</h4><p class="smallprint">Air: CAMS Europe via Open-Meteo, modelled ~11 km grid; not street-level sensors. Carbon: DESNZ annual greenhouse gases. Waste: Defra household recycling. Source-specific time and units are retained.</p>
