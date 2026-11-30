@@ -203,6 +203,58 @@ function renderAir(){
  if(selectedFeature?.kind==="air"&&selectedFeature.sample){const p=pointData(selectedFeature.sample);if(p)showSample(selectedFeature.sample,p)}
  else if(airSamples.length)renderAirChart(defaultAirSample());
 }
+function selectAQICellAt(latlng){
+ if(selected!=="air"||!latlng)return false;
+ const near=(a,b)=>Math.abs(a-b)<0.0497;
+ const sample=airSamples.find(s=>near(s.lat,latlng.lat)&&near(s.lon,latlng.lng));
+ if(view==="forecast"){
+  const feature=(predictedAqiGrid?.features||[]).find(f=>{
+   const p=f.properties||{};
+   return near(Number(p.sampleLatitude),latlng.lat)&&near(Number(p.sampleLongitude),latlng.lng);
+  });
+  if(!feature)return false;
+  const p=feature.properties||{},value=Number(p.predictedValue),grade=band(value);
+  if(!Number.isFinite(value)||grade<0)return false;
+  const lat=Number(p.sampleLatitude),lon=Number(p.sampleLongitude);
+  selectedFeature={kind:"air-forecast",lat,lon};
+  const coords=lat.toFixed(3)+", "+lon.toFixed(3);
+  const last=sample?.data?.current||{};
+  info("AQI grid · "+coords,[
+   "Predicted European AQI: "+value.toFixed(1)+" · "+categories[grade],
+   "Prediction time: "+timeText(p.predictionTime),
+   "PM₂.₅ (latest model): "+safe(last.pm2_5)+" µg/m³",
+   "PM₁₀ (latest model): "+safe(last.pm10)+" µg/m³",
+   "NO₂ (latest model): "+safe(last.nitrogen_dioxide)+" µg/m³",
+   "O₃ (latest model): "+safe(last.ozone)+" µg/m³",
+   "Model: "+safe(p.model),
+   "One-hour held-out MAE: "+safe(p.validation?.modelMAE),
+   "Source: historical CAMS Europe values; experimental independent prediction"
+  ]);
+  map.openPopup(L.popup({maxWidth:290}).setLatLng(latlng).setContent(
+   "<strong>Grid "+coords+"</strong><p>Predicted European AQI: "+value.toFixed(1)+
+   " · "+categories[grade]+"</p><p>Predicted for: "+timeText(p.predictionTime)+"</p>"));
+  if(sample)loadAQITrendForSample(sample);
+  return true;
+ }
+ if(!sample)return false;
+ const point=pointData(sample);
+ if(!point)return false;
+ showSample(sample,point);
+ const value=point.values?.european_aqi;
+ const grade=band(value);
+ map.openPopup(L.popup({maxWidth:290}).setLatLng(latlng).setContent(
+  "<strong>Grid "+sample.lat.toFixed(3)+", "+sample.lon.toFixed(3)+
+  "</strong><p>European AQI: "+safe(value)+" · "+(grade>=0?categories[grade]:"N/A")+
+  "</p><p>Model time: "+timeText(point.time)+"</p>"));
+ return true;
+}
+// Capture clicks at the Leaflet map container before tile overlays or vector renderers
+// can consume them; bind by geographical cell extent, never to another cell's series.
+map.getContainer().addEventListener("click",event=>{
+ if(selected!=="air"||event.target.closest(".leaflet-popup, .leaflet-control, #basemap-select"))return;
+ const position=map.mouseEventToLatLng(event);
+ if(selectAQICellAt(position)){event.stopPropagation();event.preventDefault()}
+},true);
 function defaultAirSample(){
  return airSamples.reduce((best,s)=>!best||(Math.abs(s.lat-CENTER[0])+Math.abs(s.lon-CENTER[1])<
  Math.abs(best.lat-CENTER[0])+Math.abs(best.lon-CENTER[1]))?s:best,null);
