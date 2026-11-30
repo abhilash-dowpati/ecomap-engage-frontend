@@ -28,6 +28,7 @@ let fetchedTimes={air:null,river:null,flood:null},requestNumber=0;
 let annualBoundary=null;
 let sevenAuthorityBoundaries=null;
 let sevenAuthorityValues=null;
+let predictedAqiGrid=null, lastPredictionRequest=0, forecastModel="ridge";
 const annualData={carbon:null,waste:null};
 const annualPaths={carbon:'/api/v1/carbon/emissions',waste:'/api/v1/waste/management'};
 const palette=["#25866b","#7bbf70","#e9c94c","#ed973d","#d84f52","#843f85"];
@@ -77,9 +78,9 @@ function setView(value){
  }
  for(const [key,label] of options){const opt=el("option",label);opt.value=key;$("period").append(opt)}
  if([...$("period").options].some(o=>o.value===previous))$("period").value=previous;
- render();
+ render();if(selected==="air"&&view==="forecast")loadAqiPredictionGrid();
 }
-function pointData(sample){const d=sample.data;if(!d)return null;const key=currentPollutant();const hourly=d.hourly||{},times=hourly.time||[];const target=Date.now()+ (view==="forecast"?Number($("period").value)*3600000:view==="historical"?-Number($("period").value)*3600000:0);
+function pointData(sample){if(view==="forecast")return null;const d=sample.data;if(!d)return null;const key=currentPollutant();const hourly=d.hourly||{},times=hourly.time||[];const target=Date.now()+ (view==="historical"?-Number($("period").value)*3600000:0);
  if(view==="current"&&d.current&&d.current.european_aqi!=null)return{values:d.current,time:d.current.time,forecast:false};
  let best=-1,bestDiff=Infinity;
  for(let i=0;i<times.length;i++){const diff=Math.abs((Number(times[i])*1000)-target);if(diff<bestDiff){bestDiff=diff;best=i}}
@@ -93,16 +94,46 @@ function info(title,lines){const parent=$("feature-details");parent.replaceChild
 function showSample(s,p){selectedFeature={kind:"air",sample:s,point:p};const a=Number(p.values.european_aqi);const b=band(a);const v=p.values[currentPollutant()];let pollutant={"pm2_5":"PM₂.₅","pm10":"PM₁₀","nitrogen_dioxide":"NO₂","ozone":"O₃","european_aqi":"European AQI"}[currentPollutant()];
  info("Air-quality model location",["Overall AQI: "+safe(a)+" · "+(b<0?"Unknown":categories[b]),pollutant+": "+safe(v)+(currentPollutant()==="european_aqi"?"":" µg/m³"),"Model time: "+timeText(p.time),"Coordinates: "+s.lat.toFixed(3)+", "+s.lon.toFixed(3),"Source: Open-Meteo / CAMS Europe","Model estimate, not a street-level sensor"]);renderAirChart(s);
 }
-function renderAir(){AQILegend();let count=0,dataCount=0;const opacity=Number($("opacity").value)/100;
- for(const s of airSamples){const p=pointData(s);if(!p)continue;count++;
+function renderAir(){
+ AQILegend();let count=0,dataCount=0;const opacity=Number($("opacity").value)/100;
+ if(view==="forecast"){
+   for(const feature of predictedAqiGrid?.features||[]){
+     const props=feature.properties||{},value=Number(props.predictedValue),b=band(value);
+     if(b<0||!Number.isFinite(value))continue;
+     count++;dataCount++;
+     const layer=L.geoJSON(feature,{style:{color:"#fff",weight:.5,fillColor:palette[b],fillOpacity:opacity}});
+     layer.bindTooltip("Experimental predicted AQI "+value.toFixed(1)+" · "+categories[b]);
+     layer.on("click",()=>{
+       info("AQI prediction · model grid",["Predicted "+currentPollutant()+": "+value.toFixed(2),
+         "Forecast: "+timeText(props.predictionTime),"Model: "+safe(props.model),
+         "Chronological test MAE: "+safe(props.validation?.modelMAE),
+         "Persistence MAE: "+safe(props.validation?.persistenceMAE),
+         "Source: local fitted model, trained only on historical model estimates",
+         "Not an official forecast or measured sensor value."]);
+       const sample=airSamples.find(s=>Math.abs(s.lat-Number(props.sampleLatitude))<.001&&Math.abs(s.lon-Number(props.sampleLongitude))<.001);
+       if(sample)loadAQITrendForSample(sample);
+     });
+     layer.addTo(airLayer);
+   }
+   setMsg("mapped-count",count||"—");setMsg("data-count",dataCount||"—");$("map-legend").hidden=false;
+   if(!count)drawChart(null,"Local AQI predictions not available","Model training requires sufficiently continuous past hourly data. No source forecast is substituted.");
+   return;
+ }
+ for(const s of airSamples){
+  const p=pointData(s);if(!p)continue;count++;
   const b=band(p.values.european_aqi);if(b<0)continue;dataCount++;
-  const rect=L.rectangle([[s.lat-.05,s.lon-.05],[s.lat+.05,s.lon+.05]],{pane:"air",weight:.5,color:"#ffffff",fillColor:palette[b],fillOpacity:opacity,interactive:true});
-  rect.on("click",()=>showSample(s,p));rect.bindTooltip("European AQI "+safe(p.values.european_aqi)+" · "+categories[b]);
-  rect.addTo(airLayer);
+  const rect=L.rectangle([[s.lat-.05,s.lon-.05],[s.lat+.05,s.lon+.05]],{pane:"air",weight:.5,color:"#fff",fillColor:palette[b],fillOpacity:opacity,interactive:true});
+  rect.on("click",()=>showSample(s,p));
+  rect.bindTooltip("European AQI "+safe(p.values.european_aqi)+" · "+categories[b]);rect.addTo(airLayer);
  }
  $("map-legend").hidden=false;setMsg("mapped-count",count||"—");setMsg("data-count",dataCount||"—");
- if(!count){setMsg("refresh-note",hasAir?"No model readings for selected time":"Loading modelled AQI…")}
+ if(!count)setMsg("refresh-note",hasAir?"No model readings for selected time":"Loading modelled AQI…");
  if(selectedFeature?.kind==="air"&&selectedFeature.sample){const p=pointData(selectedFeature.sample);if(p)showSample(selectedFeature.sample,p)}
+ else if(airSamples.length)renderAirChart(defaultAirSample());
+}
+function defaultAirSample(){
+ return airSamples.reduce((best,s)=>!best||(Math.abs(s.lat-CENTER[0])+Math.abs(s.lon-CENTER[1])<
+ Math.abs(best.lat-CENTER[0])+Math.abs(best.lon-CENTER[1]))?s:best,null);
 }
 function measuresOf(station){const m=station.measures;const list=Array.isArray(m)?m:m?[m]:[];return list.find(x=>x.parameter==="level"&&x.qualifier==="Stage")||list.find(x=>x.parameter==="level")||null;}
 function normalizeStation(station){if(!Number.isFinite(Number(station.lat))||!Number.isFinite(Number(station.long)))return null;return {
@@ -425,13 +456,77 @@ async function loadFloodSnapshotTrend(){
   ". These are collection-time snapshots, not complete historical warnings or forecasts.";
  }catch(e){status.textContent="Warning history unavailable: "+e.message;svg.replaceChildren();}
 }
+async function loadAqiPredictionGrid(){
+ if(selected!=="air"||view!=="forecast")return;
+ const request=++lastPredictionRequest;
+ const horizon=Number($("period").value)||24;
+ const variable=currentPollutant();
+ predictedAqiGrid=null;setMsg("refresh-note","Training independent historical-data AQI models for map grid…");
+ try{
+  const url=backend("/api/v1/predictions/aqi-grid?variable="+encodeURIComponent(variable)+"&horizon="+horizon+"&method="+forecastModel);
+  const result=await getJSON(url,100000);
+  if(request!==lastPredictionRequest||selected!=="air"||view!=="forecast")return;
+  if(result.type!=="FeatureCollection"||!Array.isArray(result.features))throw Error("Invalid model prediction collection");
+  predictedAqiGrid=result;render();
+  setMsg("refresh-note",result.features.length+" locally predicted cells · "+
+    (result.metadata?.unavailableCells||0)+" cells with insufficient training data; method "+forecastModel);
+  if(airSamples.length)await loadAQITrendForSample(defaultAirSample());
+ }catch(e){
+  if(request!==lastPredictionRequest)return;
+  predictedAqiGrid=null;render();
+  setMsg("refresh-note","Locally trained AQI prediction unavailable: "+e.message+". Source forecast is not shown as a substitute.");
+ }
+}
+async function loadAQITrendForSample(sample){
+ if(!sample)return;
+ const hourly=sample.data?.hourly||{};
+ const times=hourly.time||[],values=hourly[currentPollutant()]||[];
+ const cutoff=Date.now(),history=[];
+ for(let i=0;i<times.length;i++){
+  const t=Number(times[i])*1000,v=Number(values[i]);
+  if(Number.isFinite(t)&&Number.isFinite(v)&&values[i]!=null&&t<=cutoff)history.push({time:t,value:v});
+ }
+ const recent=history.slice(-72);
+ if(view!=="forecast"){drawChart(recent,"Birmingham-centre model history","Historical CAMS model estimates · "+recent.length+" hourly records");return}
+ drawChart(recent,"Historical input; calculating local forecast…","This history is used to train the project's forecasting model.");
+ try{
+  const response=await getJSON(backend("/api/v1/predictions/aqi?latitude="+sample.lat+"&longitude="+sample.lon+
+   "&variable="+encodeURIComponent(currentPollutant())+"&horizon="+(Number($("period").value)||24)+
+   "&method="+forecastModel),55000);
+  if(selected!=="air"||view!=="forecast")return;
+  if(!response.available){drawChart(recent,"Historical observations available; forecast unavailable","Reason: "+safe(response.reason));return}
+  const forecast=(response.points||[]).map(p=>({time:Date.parse(p.time),value:Number(p.value)})).filter(p=>Number.isFinite(p.time)&&Number.isFinite(p.value));
+  drawForecastChart(recent,forecast,response);
+ }catch(e){drawChart(recent,"Model training unavailable","Historical model estimates shown. Error: "+e.message)}
+}
+function drawForecastChart(history,forecast,metadata){
+ const all=[...history,...forecast];if(!all.length)return;
+ const svg=$("trend-chart");svg.replaceChildren();
+ const yMin=Math.min(...all.map(p=>p.value)),yMax=Math.max(...all.map(p=>p.value)),span=Math.max(1,yMax-yMin);
+ const xMin=Math.min(...all.map(p=>p.time)),xMax=Math.max(...all.map(p=>p.time)),duration=Math.max(1,xMax-xMin);
+ const pathOf=points=>points.map((p,i)=>(i?"L":"M")+(48+650*(p.time-xMin)/duration).toFixed(1)+","+(155-130*(p.value-yMin)/span).toFixed(1)).join(" ");
+ for(let i=0;i<4;i++){const y=25+i*130/3;svg.appendChild(svgNode("line",{x1:48,x2:698,y1:y,y2:y,stroke:"#e5ece6"}))}
+ const first=history.length?history:forecast;
+ if(history.length>1)svg.appendChild(svgNode("path",{d:pathOf(history),fill:"none",stroke:"#26866d","stroke-width":2.4}));
+ if(forecast.length){
+  const combined=history.length?[history[history.length-1],...forecast]:forecast;
+  svg.appendChild(svgNode("path",{d:pathOf(combined),fill:"none",stroke:"#d17832","stroke-width":2.4,"stroke-dasharray":"6 4"}));
+ }
+ const date=timeText(xMin/1000),until=timeText(xMax/1000);
+ svg.appendChild(svgNode("text",{x:48,y:178,fill:"#6e847a","font-size":10},date));
+ svg.appendChild(svgNode("text",{x:485,y:178,fill:"#6e847a","font-size":10},until));
+ setMsg("chart-status",metadata.model+" · "+metadata.horizonHours+"-hour prediction");
+ setMsg("chart-footnote","Green: historical CAMS model estimates. Orange dashed: locally trained predictions. "+
+ "One-hour holdout MAE "+safe(metadata.validation?.modelMAE)+", persistence "+safe(metadata.validation?.persistenceMAE)+
+ ". The displayed multi-hour horizon has not been separately validated.");
+}
 async function refresh(){const btn=$("refresh");btn.disabled=true;setMsg("refresh-note","Retrieving official modelled, spatial and published datasets…");
- await Promise.allSettled([loadRiver(),loadFloods(),loadAir(),loadAnnual('carbon'),loadAnnual('waste'),loadAnnualBoundary(),loadSevenAnnual()]);await loadFloodPolygons();await loadFloodSnapshotTrend();btn.disabled=false}
+ await Promise.allSettled([loadRiver(),loadFloods(),loadAir(),loadAnnual('carbon'),loadAnnual('waste'),loadAnnualBoundary(),loadSevenAnnual()]);await loadFloodPolygons();await loadFloodSnapshotTrend();if(selected==="air"&&view==="forecast")await loadAqiPredictionGrid();btn.disabled=false}
 $("basemap-select").addEventListener("change",e=>setBase(e.target.value));
 document.querySelectorAll(".layer-card").forEach(b=>b.addEventListener("click",()=>setLayer(b.dataset.layer)));
 $("time-view").addEventListener("change",e=>setView(e.target.value));
-$("period").addEventListener("change",render);
-$("pollutant").addEventListener("change",render);
+$("period").addEventListener("change",()=>{if(selected==="air"&&view==="forecast")loadAqiPredictionGrid();else render()});
+$("pollutant").addEventListener("change",()=>{if(selected==="air"&&view==="forecast")loadAqiPredictionGrid();else render()});
 $("opacity").addEventListener("input",render);
 $("reset-map").addEventListener("click",()=>{map.setView(CENTER,9);map.invalidateSize(true)});
 $("list-view").addEventListener("click",()=>{$("list-panel").hidden=!$("list-panel").hidden;if(!$("list-panel").hidden&&selected!=="river"){$("list-items").textContent="Choose River levels to list station records."}});
@@ -440,7 +535,7 @@ $("refresh").addEventListener("click",refresh);
 $("auto-refresh").addEventListener("change",e=>{clearInterval(window.ecoRefreshTimer);if(e.target.checked)window.ecoRefreshTimer=setInterval(refresh,300000)});
 window.ecoRefreshTimer=setInterval(refresh,300000);
 $("map-error").addEventListener("click",()=>{$("basemap-select").value="osm";setBase("osm")});
-setLayer("air");setView("forecast");AQILegend();
+setLayer("air");AQILegend();
 requestAnimationFrame(()=>map.invalidateSize(true));
 setTimeout(()=>map.invalidateSize(true),300);
 refresh();
