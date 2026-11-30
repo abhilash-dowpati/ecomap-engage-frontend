@@ -36,7 +36,18 @@ await check('aqi_cell_click_popup',async()=>{
   return null;
  });
  if(!candidate)throw Error('No visible clickable AQI cell polygon in map viewport');
+ const pre=await page.evaluate(({x,y})=>{
+   const e=document.elementFromPoint(x,y),map=document.querySelector('#map'),b=map?.getBoundingClientRect();
+   return {target:e?.tagName,className:String(e?.getAttribute('class')||''),
+     parent:e?.parentElement?.tagName,screen:{x,y},mapBounds:b?{left:b.left,top:b.top,right:b.right,bottom:b.bottom}:null,
+     popupCount:document.querySelectorAll('.leaflet-popup').length};
+ },candidate);
+ console.log('AQI CLICK TARGET BEFORE',JSON.stringify({candidate,pre}));
  await page.mouse.click(candidate.x,candidate.y);
+ console.log('AQI CLICK RESULT',JSON.stringify(await page.evaluate(()=>({
+   popupCount:document.querySelectorAll('.leaflet-popup').length,
+   details:document.querySelector('#feature-details')?.innerText?.slice(0,600),
+   mapClass:document.querySelector('#map')?.getAttribute('class')}))));
  await page.locator('.leaflet-popup-content').waitFor({timeout:10000});
  const popup=await page.locator('.leaflet-popup-content').innerText();
  const details=await page.locator('#feature-details').innerText();
