@@ -61,10 +61,10 @@ waste:["ENVIRONMENT / WASTE MANAGEMENT","Explore waste and recycling.","Defra ·
 function currentPollutant(){return $("pollutant").value}
 function setLayer(name){selected=name;document.querySelectorAll(".layer-card").forEach(e=>{e.classList.toggle("active",e.dataset.layer===name);e.setAttribute("aria-pressed",String(e.dataset.layer===name))});
  const t=pageStrings[name];setMsg("layer-kicker",t[0]);setMsg("layer-heading",t[1]);setMsg("layer-subtitle",t[2]);$("pollutant").disabled=name!=="air";
- if((name==="carbon"||name==="waste")&&view==="forecast"){$("time-view").value="historical";view="historical"}
- $("time-view").querySelector('option[value="forecast"]').disabled=(name==="carbon"||name==="waste");
+ $("time-view").querySelector('option[value="forecast"]').disabled=false;
  setView(view);airLayer.clearLayers();riverLayer.clearLayers();featuresLayer.clearLayers();render();
  if(name==="river"&&riverStations.length)showRiverExtent();
+ if(name==="flood"&&view==="forecast")loadFloodMLStatus();
 }
 function dateLabel(ms){return new Date(ms).toISOString().slice(0,10)}
 function historyBounds(){
@@ -183,15 +183,16 @@ function onHistoryDateChange(){
  }
 }
 function setView(value){
- if((selected==="carbon"||selected==="waste")&&value==="forecast")value="historical";
+
  view=value;$("time-view").value=value;
  const annual=selected==="carbon"||selected==="waste";
  updateCalendar();
- setMsg("time-label",annual?"Annual":value==="forecast"?"Forecast":value==="historical"?"Historical":"Live");
- $("period-label").textContent=annual?"Published period":value==="forecast"?"Forecast horizon":value==="historical"?"Historical period":"Latest reading";
+ setMsg("time-label",annual?(value==="forecast"?"Annual ML":"Annual"):value==="forecast"?"Forecast":value==="historical"?"Historical":"Live");
+ $("period-label").textContent=annual?(value==="forecast"?"Annual prediction horizon":"Published period"):value==="forecast"?"Forecast horizon":value==="historical"?"Historical period":"Latest reading";
  const previous=$("period").value;$("period").replaceChildren();
  let options;
- if(annual){
+ if(annual&&value==="forecast"){options=[[1,"+1 year"],[2,"+2 years"],[3,"+3 years"]];}
+ else if(annual){
    const spec=sevenAuthorityValues?.[selected];
    const years=new Set((sevenAuthorityValues?.areas||[]).flatMap(a=>Object.keys(a[selected]||{})));
    if(spec?.year)years.add(spec.year);
@@ -203,6 +204,8 @@ function setView(value){
  for(const [key,label] of options){const opt=el("option",label);opt.value=key;$("period").append(opt)}
  if([...$("period").options].some(o=>o.value===previous))$("period").value=previous;
  render();if(selected==="air"&&view==="forecast")loadAqiPredictionGrid();
+ if((selected==="carbon"||selected==="waste")&&view==="forecast")loadAnnualMLForecast();
+ if(selected==="flood"&&view==="forecast")loadFloodMLStatus();
  if(selected==="air"&&view==="historical"){clearTimeout(historicalDateTimer);historicalDateTimer=setTimeout(()=>loadArchivedAQI(),450)}
 }
 function pointData(sample){if(view==="forecast")return null;const d=sample.data;if(!d)return null;const key=currentPollutant();const hourly=d.hourly||{},times=hourly.time||[];const target=historyTarget();
@@ -445,12 +448,43 @@ function annualCategories(kind) {
   {max:Infinity,name:">7",color:"#c94c45"}
  ];
 }
+async function loadAnnualMLForecast(){
+ const kind=selected;
+ if(!["carbon","waste"].includes(kind)||view!=="forecast")return;
+ const period=Number($("period").value)||1;
+ try{
+  const response=await getJSON(backend("/api/v1/predictions/annual/"+kind+"?years_ahead="+period+"&method=ridge"),30000);
+  if(selected!==kind||view!=="forecast")return;
+  const available=response.districts.filter(x=>x.available).length;
+  const notes=response.districts.map(d=>d.name+": "+(d.available?
+   d.forecasts.map(x=>x.year+" = "+x.value).join(", "):
+   "Prediction unavailable ("+d.historicalYears+" verified years; "+d.reason+")"));
+  info((kind==="carbon"?"Carbon":"Waste")+" · experimental annual ML",
+    ["Predictions available for "+available+" / 7 districts.",
+     "Latest published period: "+response.reportingPeriod,"Model: "+response.model,
+     "This is not an official future statistic.",...notes]);
+  drawChart(null,available?"Click a district to inspect modelled annual values":"Annual prediction unavailable",
+   available+" / 7 district forecasts passed time-ordered validation; official annual history must be expanded.");
+ }catch(err){if(selected===kind&&view==="forecast")
+  info("Annual forecasting status",["Forecast service unavailable: "+err.message]);}
+}
+async function loadFloodMLStatus(){
+ if(selected!=="flood"||view!=="forecast")return;
+ try{
+  const result=await getJSON(backend("/api/v1/predictions/flood-risk"),20000);
+  if(selected!=="flood"||view!=="forecast")return;
+  info("Flood risk · ML readiness",[result.available?"Experimental model available":"Prediction unavailable",
+     result.reason||"Historic labels required","Source: "+result.source,
+     "Official Environment Agency warnings continue to be displayed independently."]);
+  drawChart(null,"Flood ML is not yet validated",result.reason||"Historic flood event labels required.");
+ }catch(e){info("Flood ML readiness",["No validated flood-risk ML forecast: "+e.message])}
+}
 function yearOf(kind){const spec=sevenAuthorityValues?.[kind];return spec?.year || (kind==="carbon"?"2024":"2024/25")}
 function showDataset(kind){
  const title=kind==="carbon"?"Carbon emissions":"Waste management";
  const spec=sevenAuthorityValues?.[kind];
  const areas=sevenAuthorityValues?.areas||[];
- const period=$("period").value||yearOf(kind);
+ const period=view==="forecast"?yearOf(kind):$("period").value||yearOf(kind);
  const cats=annualCategories(kind);
  const unit=kind==="carbon"?"tCO₂e/person/year":"%";
  legend([...cats.map(q=>[q.name,q.color]),["Unavailable","#b7c1bb"]],
@@ -837,7 +871,7 @@ $("history-reset").addEventListener("click",()=>{
  $("history-from").value="";$("history-to").value="";
  updateCalendar();onHistoryDateChange();
 });
-$("period").addEventListener("change",()=>{if(selected==="air"&&view==="forecast")loadAqiPredictionGrid();else render()});
+$("period").addEventListener("change",()=>{if(selected==="air"&&view==="forecast")loadAqiPredictionGrid();else if(view==="forecast"&&(selected==="carbon"||selected==="waste"))loadAnnualMLForecast();else render()});
 $("pollutant").addEventListener("change",()=>{if(selected==="air"&&view==="forecast"){render();if(airSamples.length)loadAQITrendForSample(defaultAirSample())}else render()});
 $("opacity").addEventListener("input",render);
 $("reset-map").addEventListener("click",()=>{map.setView(CENTER,10);map.invalidateSize(true)});
