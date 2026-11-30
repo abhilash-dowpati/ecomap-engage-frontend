@@ -4,7 +4,7 @@
 const cfg=window.ECOMAP_CONFIG||{};
 const $=id=>document.getElementById(id);
 const CENTER=[52.4862,-1.8904], EA="https://environment.data.gov.uk/flood-monitoring", AQ="https://air-quality-api.open-meteo.com/v1/air-quality";
-const map=L.map("map",{preferCanvas:true,zoomControl:true}).setView(CENTER,9);
+const map=L.map("map",{preferCanvas:true,zoomControl:true}).setView(CENTER,10);
 const tileSources={
  topo:["https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}","Tiles © Esri and contributors"],
  osm:["https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png","© OpenStreetMap contributors"],
@@ -436,16 +436,6 @@ $("opacity").addEventListener("input",render);
 $("reset-map").addEventListener("click",()=>{map.setView(CENTER,9);map.invalidateSize(true)});
 $("list-view").addEventListener("click",()=>{$("list-panel").hidden=!$("list-panel").hidden;if(!$("list-panel").hidden&&selected!=="river"){$("list-items").textContent="Choose River levels to list station records."}});
 $("station-search").addEventListener("input",()=>{if(selected==="river")renderRiver()});
-for(const id of ["history-from","history-to"]){$(id).addEventListener("change",()=>{
-  const start=$("history-from").value,end=$("history-to").value;
-  if(start&&end&&start>end){setMsg("date-range-note","Start date cannot be later than end date.");return}
-  setMsg("date-range-note","Selected range: "+(start||"earliest available")+" to "+(end||"latest available")+
-    ". Unavailable historical values are never estimated.");
-  if(selected==="carbon"||selected==="waste")render();
-  else if(selectedFeature?.kind==="river")fetchRiverAndHistory(selectedFeature.station);
-  else if(selectedFeature?.kind==="air")renderAirChart(selectedFeature.sample);
-  loadFloodSnapshotTrend();
-})}
 $("refresh").addEventListener("click",refresh);
 $("auto-refresh").addEventListener("change",e=>{clearInterval(window.ecoRefreshTimer);if(e.target.checked)window.ecoRefreshTimer=setInterval(refresh,300000)});
 window.ecoRefreshTimer=setInterval(refresh,300000);
