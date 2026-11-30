@@ -40,3 +40,11 @@ button,input,select{font:inherit}button{cursor:pointer}button:focus-visible,inpu
 .map-legend .legend-row .swatch{box-shadow:0 0 0 1px #00000013}
 .feature-list button:hover{background:#eef7f2}
 .warning-card small,.warning-card span{display:block}
+
+/* Numerically labelled AQI tiles: the label sits above the polygon but cannot intercept map clicks. */
+.aqi-grid-label-anchor{background:transparent;border:0;pointer-events:none!important}
+.aqi-grid-label{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;width:66px;height:42px;pointer-events:none;color:#173d34;text-shadow:0 1px 2px #ffffffb8,0 0 3px #fff}
+.aqi-grid-number{font-weight:800;font-size:18px;line-height:1.15;padding:1px 5px;border-radius:5px;background:#ffffffb9;box-shadow:0 1px 3px #1a48301c;font-variant-numeric:tabular-nums}
+.aqi-grid-grade{font-size:10px;font-weight:700;line-height:1.1;border-radius:4px;padding:1px 4px;background:#ffffffe0}
+.aqi-prediction-label .aqi-grid-number:after{content:"*";font-size:11px;vertical-align:top;margin-left:1px}
+@media(max-width:730px){.aqi-grid-number{font-size:15px}.aqi-grid-grade{font-size:9px}}
