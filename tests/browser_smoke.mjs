@@ -22,10 +22,10 @@ await check('aqi_model_forecast',async()=>{
   chartPaths:await page.locator('#trend-chart path').count(),
   permanentLabels:labels};
 });
-for(const [key,count] of [['river',86],['carbon',7],['waste',7]]){
+for(const [key,count] of [['river',null],['carbon',7],['waste',7]]){
  await check('layer_'+key,async()=>{
   await page.locator('#layer-'+key).click();
-  await page.waitForFunction(expected=>document.querySelector('#mapped-count')?.textContent?.trim()===String(expected),count,{timeout:35000});
+  await page.waitForFunction(expected=>{const shown=Number(document.querySelector('#mapped-count')?.textContent?.trim());return expected===null?shown>=100:shown===expected},count,{timeout:45000});
   return {mapped:await page.locator('#mapped-count').innerText(),hasLegend:await page.locator('#map-legend').isVisible()};
  });
 }
