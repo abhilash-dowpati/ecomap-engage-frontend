@@ -18,6 +18,15 @@
   <div class="rule"></div>
   <div class="control-group"><label for="time-view">Time view</label><select id="time-view"><option value="current" selected>Current / latest model value</option><option value="historical">Historical</option><option value="forecast">ML prediction / forecast</option></select></div>
   <div class="control-group"><label id="period-label" for="period">Latest reading</label><select id="period"><option value="0" selected>Latest available</option></select></div>
+  <section id="historical-date-controls" class="historical-date-controls" hidden aria-label="Historical date range calendar">
+    <strong>Historical calendar</strong>
+    <div class="history-date-row">
+      <div class="control-group"><label for="history-from">From date</label><input id="history-from" type="date" aria-label="Historical start date"></div>
+      <div class="control-group"><label for="history-to">To date</label><input id="history-to" type="date" aria-label="Historical end date"></div>
+    </div>
+    <button type="button" id="history-reset" class="date-reset">Show all available dates</button>
+    <p id="history-date-help" class="smallprint" role="status">Choose dates within the available historical data.</p>
+  </section>
   <div class="control-group"><label for="pollutant">Air-quality parameter</label><select id="pollutant"><option value="european_aqi">European AQI</option><option value="pm2_5">PM₂.₅</option><option value="pm10">PM₁₀</option><option value="nitrogen_dioxide">NO₂</option><option value="ozone">O₃</option></select></div>
   <p class="smallprint" id="date-range-note">Historical coverage depends on the selected layer. Experimental forecasts are generated using locally fitted models and past data only.</p>
   <div class="control-group"><label for="opacity">Layer opacity</label><input id="opacity" type="range" min="10" max="85" value="43"></div>
