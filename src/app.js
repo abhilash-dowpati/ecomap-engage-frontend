@@ -116,10 +116,26 @@ function showRiverStation(s){selectedFeature={kind:"river",station:s};info(s.nam
 async function fetchRiverAndHistory(s){const latest=await latestReading(s);if(selectedFeature?.station!==s)return;const r=latest.reading;
  info(s.name,["River: "+s.river,"Station reference: "+s.id,"Latest reading: "+(r&&Number.isFinite(Number(r.value))?r.value+" "+safe(latest.measure.unitName):"Unavailable"),"Observed: "+timeText(r?.dateTime),"Measurement: "+safe(latest.measure.qualifier),"Source: Environment Agency","Water-level reading alone does not establish flood risk."]);
  if(!s.id||s.id==="Unavailable"){drawChart(null,"No station reference available");return}
- try{const h=await getJSON(backend("/api/v1/river/history/"+encodeURIComponent(s.id)+"?days=7"),20000);if(selectedFeature?.station!==s)return;
- const points=(h.items||[]).map(x=>({time:new Date(x.observedAt).getTime(),value:Number(x.value)})).filter(x=>Number.isFinite(x.time)&&Number.isFinite(x.value));
- drawChart(points,"Observed river level · 7 days","Environment Agency readings · "+points.length+" observations");}
- catch(e){drawChart(null,"Historical readings unavailable: "+e.message)}
+ try{
+ const h=await getJSON(backend("/api/v1/river/history/"+encodeURIComponent(s.id)+"?days=14"),30000);
+ if(selectedFeature?.station!==s)return;
+ const points=(h.items||[]).map(x=>({time:new Date(x.observedAt).getTime(),value:Number(x.value)}))
+ .filter(x=>Number.isFinite(x.time)&&Number.isFinite(x.value)&&inSelectedDates(x.time));
+ drawChart(points,"Official observed river levels","Environment Agency · "+points.length+" readings within selected dates, max 14 recent days.");
+ if(view==="forecast"){
+  try{
+   const result=await getJSON(backend("/api/v1/predictions/river/"+encodeURIComponent(s.id)+"?days=14"),45000);
+   if(selectedFeature?.station!==s)return;
+   if(!result.available){setMsg("chart-footnote","Prediction unavailable: "+safe(result.reason)+" · No synthetic forecasts.");return}
+   const fc=result.forecast,forecastTime=Date.parse(fc.forecastAt),forecastValue=Number(fc.value);
+   if(!Number.isFinite(forecastTime)||!Number.isFinite(forecastValue))return;
+   setMsg("chart-footnote","Experimental "+result.method+" · one-step-ahead at "+timeText(fc.forecastAt)+
+    " · forecast: "+forecastValue.toFixed(3)+" (station units) · chronological test MAE "+result.testMAE+
+    " vs persistence "+result.persistenceMAE+". Not an official flood warning.");
+   if(points.length)$("trend-chart").appendChild(svgNode("text",{x:420,y:26,fill:"#bf6029","font-size":13},"Forecast → "+forecastValue.toFixed(3)));
+  }catch(e){setMsg("chart-footnote","Experimental river prediction unavailable: "+e.message+". Observations shown without extrapolation.");}
+ }
+}catch(e){drawChart(null,"Historical readings unavailable: "+e.message)}
 }
 function renderRiver(){legend([["River monitoring station","#2478a5"]],"Environment Agency stations");$("map-legend").hidden=false;
  const search=$("station-search")?.value?.toLowerCase()||"";let count=0,withMeasures=0;const list=$("list-items");list.replaceChildren();
@@ -257,7 +273,7 @@ function drawChart(points,message,footnote){const svg=$("trend-chart");svg.repla
 }
 function renderAirChart(s){const hourly=s.data?.hourly;if(!hourly){drawChart(null,"Hourly model series not available");return}
  const key=currentPollutant(),values=hourly[key]||[],times=hourly.time||[],points=[];
- for(let i=0;i<times.length;i++){const v=values[i],t=Number(times[i])*1000;if(v===null||!Number.isFinite(Number(v))||!Number.isFinite(t))continue;points.push({time:t,value:Number(v)})}
+ for(let i=0;i<times.length;i++){const v=values[i],t=Number(times[i])*1000;if(v===null||!Number.isFinite(Number(v))||!Number.isFinite(t)||!inSelectedDates(t))continue;points.push({time:t,value:Number(v)})}
  drawChart(points,"Model historical + forecast", "Open-Meteo / CAMS model series · "+key+" · forecasts are not measured observations.");
 }
 function updateFloods(){const box=$("warnings");box.replaceChildren();const list=floodItems.filter(x=>[1,2,3,4].includes(Number(x.severityLevel))).sort((a,b)=>Number(a.severityLevel)-Number(b.severityLevel));
@@ -387,8 +403,30 @@ async function loadAnnual(kind){
   console.warn("Annual "+kind+" source unavailable:",err.message);
  }
 }
+async function loadFloodSnapshotTrend(){
+ const status=$("flood-history-status"),svg=$("flood-history-chart");
+ if(!status||!svg)return;
+ try{
+  const response=await getJSON(backend("/api/v1/spatial/flood-snapshot-trend?limit=100"),22000);
+  const rows=(response.points||[]).map(r=>({time:Date.parse(r.capturedAt),value:Number(r.warningCount)}))
+   .filter(x=>Number.isFinite(x.time)&&Number.isFinite(x.value)&&inSelectedDates(x.time));
+  svg.replaceChildren();
+  if(rows.length<2){
+   status.textContent="Only "+rows.length+" stored flood-warning snapshot(s) in the selected dates. No historical trend inferred.";
+   return;
+  }
+  const values=rows.map(x=>x.value),times=rows.map(x=>x.time);
+  const min=Math.min(...values),max=Math.max(...values),span=Math.max(1,max-min),first=Math.min(...times),duration=Math.max(1,Math.max(...times)-first);
+  const d=rows.map((p,i)=>(i?"L":"M")+(12+270*(p.time-first)/duration).toFixed(1)+","+(72-58*(p.value-min)/span).toFixed(1)).join(" ");
+  svg.appendChild(svgNode("path",{d,fill:"none",stroke:"#b67832","stroke-width":2}));
+  svg.appendChild(svgNode("text",{x:8,y:84,fill:"#8a8d76","font-size":8},new Date(first).toLocaleDateString("en-GB")));
+  svg.appendChild(svgNode("text",{x:228,y:84,fill:"#8a8d76","font-size":8},new Date(first+duration).toLocaleDateString("en-GB")));
+  status.textContent=rows.length+" saved nationwide warning snapshots, "+timeText(first/1000)+" to "+timeText((first+duration)/1000)+
+  ". These are collection-time snapshots, not complete historical warnings or forecasts.";
+ }catch(e){status.textContent="Warning history unavailable: "+e.message;svg.replaceChildren();}
+}
 async function refresh(){const btn=$("refresh");btn.disabled=true;setMsg("refresh-note","Retrieving official modelled, spatial and published datasets…");
- await Promise.allSettled([loadRiver(),loadFloods(),loadAir(),loadAnnual('carbon'),loadAnnual('waste'),loadAnnualBoundary(),loadSevenAnnual()]);await loadFloodPolygons();btn.disabled=false}
+ await Promise.allSettled([loadRiver(),loadFloods(),loadAir(),loadAnnual('carbon'),loadAnnual('waste'),loadAnnualBoundary(),loadSevenAnnual()]);await loadFloodPolygons();await loadFloodSnapshotTrend();btn.disabled=false}
 $("basemap-select").addEventListener("change",e=>setBase(e.target.value));
 document.querySelectorAll(".layer-card").forEach(b=>b.addEventListener("click",()=>setLayer(b.dataset.layer)));
 $("time-view").addEventListener("change",e=>setView(e.target.value));
@@ -406,6 +444,7 @@ for(const id of ["history-from","history-to"]){$(id).addEventListener("change",(
   if(selected==="carbon"||selected==="waste")render();
   else if(selectedFeature?.kind==="river")fetchRiverAndHistory(selectedFeature.station);
   else if(selectedFeature?.kind==="air")renderAirChart(selectedFeature.sample);
+  loadFloodSnapshotTrend();
 })}
 $("refresh").addEventListener("click",refresh);
 $("auto-refresh").addEventListener("change",e=>{clearInterval(window.ecoRefreshTimer);if(e.target.checked)window.ecoRefreshTimer=setInterval(refresh,300000)});
