@@ -598,8 +598,36 @@ function drawForecastChart(history,forecast,metadata){
  "One-hour holdout MAE "+safe(metadata.validation?.modelMAE)+", persistence "+safe(metadata.validation?.persistenceMAE)+
  ". The displayed multi-hour horizon has not been separately validated.");
 }
+async function refreshSourceStatus(){
+ const panel=$("source-status-entries");if(!panel)return;
+ try{
+  const status=await getJSON(backend("/api/v1/sources/status"),18000);
+  panel.replaceChildren();
+  const layers=status.layers||{};
+  const names={river:"River levels",flood:"Flood warnings",air:"Air quality",carbon:"Carbon emissions",waste:"Waste management"};
+  for(const key of ["river","flood","air","carbon","waste"]){
+   const item=layers[key]||{};
+   const row=el("div",undefined,"source-status-row");
+   const label=el("strong",names[key]+": ");
+   const description=item.dataType==="official_published_annual"
+    ?("published "+safe(item.reportingPeriod,"period unavailable"))
+    :(item.retrievedAt
+      ?("retrieved "+timeText(item.retrievedAt)+(item.stale?" · cached/stale":""))
+      :"source unavailable");
+   row.append(label,el("span",description));
+   if(item.sourceUrl){
+    const link=el("a","Source");
+    link.href=item.sourceUrl;link.target="_blank";link.rel="noopener noreferrer";
+    row.append(document.createTextNode(" · "),link);
+   }
+   panel.append(row);
+  }
+ }catch(err){
+  panel.textContent="Source status unavailable ("+err.message+"). Layer data may still be available.";
+ }
+}
 async function refresh(){const btn=$("refresh");btn.disabled=true;setMsg("refresh-note","Retrieving official modelled, spatial and published datasets…");
- await Promise.allSettled([loadRiver(),loadFloods(),loadAir(),loadAnnual('carbon'),loadAnnual('waste'),loadAnnualBoundary(),loadSevenAnnual()]);await loadFloodPolygons();await loadFloodSnapshotTrend();if(selected==="air"&&view==="forecast")await loadAqiPredictionGrid();btn.disabled=false}
+ await Promise.allSettled([loadRiver(),loadFloods(),loadAir(),loadAnnual('carbon'),loadAnnual('waste'),loadAnnualBoundary(),loadSevenAnnual()]);await loadFloodPolygons();await loadFloodSnapshotTrend();await refreshSourceStatus();if(selected==="air"&&view==="forecast")await loadAqiPredictionGrid();btn.disabled=false}
 $("basemap-select").addEventListener("change",e=>setBase(e.target.value));
 document.querySelectorAll(".layer-card").forEach(b=>b.addEventListener("click",()=>setLayer(b.dataset.layer)));
 $("time-view").addEventListener("change",e=>setView(e.target.value));
