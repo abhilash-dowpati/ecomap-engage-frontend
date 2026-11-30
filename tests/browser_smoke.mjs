@@ -12,15 +12,19 @@ await check('load',async()=>{
  await page.locator('#map.leaflet-container').waitFor({timeout:20000});
  return {title:await page.title(),mapPresent:true};
 });
-await check('aqi_model_forecast',async()=>{
- await page.waitForFunction(()=>document.querySelector('#mapped-count')?.textContent?.trim()==='63',undefined,{timeout:90000});
- await page.waitForFunction(()=>document.querySelector('#chart-status')?.textContent?.includes('prediction'),undefined,{timeout:70000});
- const labels=await page.locator('.aqi-grid-label').count();
- if(labels!==0)throw Error('Numeric labels are permanently visible; expected click-to-inspect map');
- return {mapped:await page.locator('#mapped-count').innerText(),
-  chart:await page.locator('#chart-status').innerText(),
-  chartPaths:await page.locator('#trend-chart path').count(),
-  permanentLabels:labels};
+await check('aqi_current_grid',async()=>{
+ await page.waitForFunction(()=>document.querySelector('#mapped-count')?.textContent?.trim()==='63',undefined,{timeout:85000});
+ await page.waitForFunction(()=>Number(document.querySelector('#data-count')?.textContent)>0,undefined,{timeout:30000});
+ if(await page.locator('.aqi-grid-label').count())throw Error("AQI has permanent labels instead of selection tooltips");
+ const polygons=await page.locator('.leaflet-pane.leaflet-air-pane path').count();
+ return {mode:await page.locator('#time-view').inputValue(),mapped:await page.locator('#mapped-count').innerText(),
+     validCells:await page.locator('#data-count').innerText(),polygons};
+});
+await check('aqi_forecast_grid',async()=>{
+ await page.locator('#time-view').selectOption('forecast');
+ await page.waitForFunction(()=>Number(document.querySelector('#data-count')?.textContent)>=50,undefined,{timeout:100000});
+ return {mapped:await page.locator('#mapped-count').innerText(),validCells:await page.locator('#data-count').innerText(),
+   noPermanentLabels:(await page.locator('.aqi-grid-label').count())===0};
 });
 for(const [key,count] of [['river',null],['carbon',7],['waste',7]]){
  await check('layer_'+key,async()=>{
