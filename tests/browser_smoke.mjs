@@ -92,6 +92,22 @@ await check('flood_warning_panel',async()=>{
  if(/loading/i.test(text))throw Error('Feed still loading');
  return {status:text,records:await page.locator('#warnings .warning-card').count()};
 });
+await check('historical_calendar',async()=>{
+ await page.locator('#layer-air').click();
+ await page.locator('#time-view').selectOption('historical');
+ const from=page.locator('#history-from'),to=page.locator('#history-to');
+ if(!(await page.locator('#historical-date-controls').isVisible()))throw Error('Historical calendar did not appear');
+ const earliest=await from.getAttribute('min'),latest=await to.getAttribute('max');
+ if(!earliest||!latest)throw Error('Missing real historical availability bounds');
+ await from.fill(latest);await to.fill(latest);
+ await page.waitForFunction(()=>document.querySelector('#history-from')?.value===document.querySelector('#history-to')?.value,undefined,{timeout:10000});
+ if((await page.locator('#period').isVisible()))throw Error('Preset periods should be hidden when calendar dates are visible');
+ await page.locator('#history-reset').click();
+ if(await from.inputValue()!==earliest||await to.inputValue()!==latest)throw Error('Show all available dates did not reset range');
+ await page.locator('#layer-carbon').click();
+ if(await page.locator('#historical-date-controls').isVisible())throw Error('Annual data should use reporting-year selector, not calendar');
+ return {calendarVisible:true,availableFrom:earliest,availableTo:latest,resetWorks:true};
+});
 await check('aqi_observed_trend',async()=>{
  await page.locator('#layer-air').click();
  await page.locator('#time-view').selectOption('historical');
