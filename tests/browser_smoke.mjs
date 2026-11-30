@@ -15,9 +15,12 @@ await check('load',async()=>{
 await check('aqi_model_forecast',async()=>{
  await page.waitForFunction(()=>document.querySelector('#mapped-count')?.textContent?.trim()==='63',undefined,{timeout:90000});
  await page.waitForFunction(()=>document.querySelector('#chart-status')?.textContent?.includes('prediction'),undefined,{timeout:70000});
+ await page.waitForFunction(()=>document.querySelectorAll('.aqi-grid-number').length>=60,undefined,{timeout:20000});
  return {mapped:await page.locator('#mapped-count').innerText(),
   chart:await page.locator('#chart-status').innerText(),
-  chartPaths:await page.locator('#trend-chart path').count()};
+  chartPaths:await page.locator('#trend-chart path').count(),
+  visibleGridNumbers:await page.locator('.aqi-grid-number').count(),
+  visibleGridGrades:await page.locator('.aqi-grid-grade').count()};
 });
 for(const [key,count] of [['river',86],['carbon',7],['waste',7]]){
  await check('layer_'+key,async()=>{
