@@ -93,13 +93,30 @@ function historyTarget(){
  const to=$("history-to").value;
  return view==="historical"&&to?Math.min(Date.now(),Date.parse(to+"T23:59:59Z")):Date.now();
 }
+function selectedHistoryPeriod(){
+ if(view!=="historical")return "";
+ return $("history-from").value+" to "+$("history-to").value;
+}
 function onHistoryDateChange(){
  const from=$("history-from"),to=$("history-to");
  if(from.value&&to.value&&from.value>to.value){
   $("history-date-help").textContent="Start date must not be after end date.";
   return;
  }
- if(selected==="air"){render();if(selectedFeature?.kind==="air"&&selectedFeature.sample)renderAirChart(selectedFeature.sample)}
+ $("history-date-help").textContent="Showing recorded data from "+selectedHistoryPeriod()+". Empty periods are not interpolated.";
+ if(selected==="air"){
+  render();
+  if(selectedFeature?.kind==="air"&&selectedFeature.sample){
+   const value=pointData(selectedFeature.sample);
+   if(value)showSample(selectedFeature.sample,value);
+   else{
+    info("AQI grid · "+selectedFeature.sample.lat.toFixed(3)+", "+selectedFeature.sample.lon.toFixed(3),
+     ["No AQI reading for the selected dates: "+selectedHistoryPeriod(),
+      "Choose another calendar range. Missing measurements are not filled with predictions."]);
+    renderAirChart(selectedFeature.sample);
+   }
+  }
+ }
  else if(selected==="river"){
   if(selectedFeature?.kind==="river"&&selectedFeature.station)showRiverStation(selectedFeature.station);
   else drawChart(null,"Click a river station to inspect the chosen historical dates");
@@ -317,7 +334,10 @@ async function fetchRiverAndHistory(s){const latest=await latestReading(s);if(se
  if(selectedFeature?.station!==s)return;
  const points=(h.items||[]).map(x=>({time:new Date(x.observedAt).getTime(),value:Number(x.value)}))
  .filter(x=>Number.isFinite(x.time)&&Number.isFinite(x.value)&&inSelectedDates(x.time));
- drawChart(points,"Official observed river levels","Environment Agency · "+points.length+" readings within selected dates, max 14 recent days.");
+ const range=view==="historical"?selectedHistoryPeriod():"latest available";
+ drawChart(points.length?points:null,
+  points.length?"Official river observations · "+s.name+" · "+range:"No river observations · "+s.name+" · "+range,
+  "Environment Agency · "+points.length+" readings within "+range+"; source provides up to 14 recent days. Missing dates are not interpolated.");
  if(view==="forecast"){
   try{
    const result=await getJSON(backend("/api/v1/predictions/river/"+encodeURIComponent(s.id)+"?days=14"),45000);
@@ -464,8 +484,14 @@ function renderAirChart(s){
   if(raw==null||!Number.isFinite(Number(raw))||!Number.isFinite(t)||t>now||!inSelectedDates(t))continue;
   points.push({time:t,value:Number(raw)});
  }
- drawChart(points.slice(-168),"Historical trend · selected grid "+s.lat.toFixed(3)+", "+s.lon.toFixed(3),
-  "CAMS historical model estimates · "+field+" · only past timestamps. No external forecast is included.");
+ const label="AQI grid "+s.lat.toFixed(3)+", "+s.lon.toFixed(3)+" · "+selectedHistoryPeriod();
+ if(view==="historical"&&points.length===0){
+  drawChart(null,"No historical AQI readings for "+label,
+   "Available data do not cover this selected calendar range. No values were generated.");
+  return;
+ }
+ drawChart(points.slice(-168),"Historical trend · "+label,
+  "CAMS historical model estimates · "+field+" · "+points.length+" readings within selected dates. No external forecast.");
 }
 function updateFloods(){const box=$("warnings");box.replaceChildren();const list=floodItems.filter(x=>[1,2,3,4].includes(Number(x.severityLevel))).sort((a,b)=>Number(a.severityLevel)-Number(b.severityLevel));
  const regional=list.filter(x=>/west midlands|birmingham|worcestershire|warwickshire|staffordshire|shropshire|solihull|coventry/i.test([x.description,x.floodArea?.label,x.eaAreaName,x.floodArea?.county].join(" ")));
