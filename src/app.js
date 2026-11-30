@@ -4,7 +4,7 @@
 const cfg=window.ECOMAP_CONFIG||{};
 const $=id=>document.getElementById(id);
 const CENTER=[52.4862,-1.8904], EA="https://environment.data.gov.uk/flood-monitoring", AQ="https://air-quality-api.open-meteo.com/v1/air-quality";
-const map=L.map("map",{preferCanvas:true,zoomControl:true}).setView(CENTER,10);
+const map=L.map("map",{preferCanvas:false,zoomControl:true}).setView(CENTER,10);
 const tileSources={
  topo:["https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}","Tiles © Esri and contributors"],
  osm:["https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png","© OpenStreetMap contributors"],
@@ -19,7 +19,7 @@ function setBase(name){if(currentTiles)map.removeLayer(currentTiles);tileErrors=
  setTimeout(()=>map.invalidateSize(true),150);
 }
 setBase("topo");
-map.createPane("air");map.getPane("air").style.zIndex=330;map.getPane("air").style.pointerEvents="auto";
+map.createPane("air");map.getPane("air").style.zIndex=480;map.getPane("air").style.pointerEvents="auto";
 map.createPane("flood");map.getPane("flood").style.zIndex=410;
 map.createPane("river");map.getPane("river").style.zIndex=450;
 map.createPane("aqi-labels");map.getPane("aqi-labels").style.zIndex=465;
@@ -149,7 +149,7 @@ function renderAir(){
      const props=feature.properties||{},value=props.predictedValue==null?NaN:Number(props.predictedValue),b=band(value);
      if(b<0||!Number.isFinite(value))continue;
      count++;dataCount++;
-     const layer=L.geoJSON(feature,{style:{color:"#fff",weight:.5,fillColor:palette[b],fillOpacity:opacity}});
+     const layer=L.geoJSON(feature,{pane:"air",interactive:true,style:{color:"#fff",weight:.5,fillColor:palette[b],fillOpacity:opacity}});
      layer.bindTooltip("Predicted AQI "+value.toFixed(1)+" · "+categories[b]);
      const selectedLocation=Number(props.sampleLatitude).toFixed(3)+", "+Number(props.sampleLongitude).toFixed(3);
      layer.bindPopup("Grid: "+selectedLocation+" · predicted European AQI "+value.toFixed(1)+" · "+categories[b]+" · "+timeText(props.predictionTime));
@@ -191,7 +191,7 @@ function renderAir(){
    unavailable.bindTooltip("AQI value unavailable for this selected time");unavailable.addTo(airLayer);
    continue;}
   dataCount++;
-  const rect=L.rectangle([[s.lat-.05,s.lon-.05],[s.lat+.05,s.lon+.05]],{pane:"air",weight:.5,color:"#fff",fillColor:palette[b],fillOpacity:opacity,interactive:true});
+  const rect=L.rectangle([[s.lat-.05,s.lon-.05],[s.lat+.05,s.lon+.05]],{pane:"air",weight:1,color:"#fff",fillColor:palette[b],fillOpacity:opacity,interactive:true,bubblingMouseEvents:false});
   rect.on("click",()=>showSample(s,p));
   rect.bindPopup("Grid: "+s.lat.toFixed(3)+", "+s.lon.toFixed(3)+" · European AQI "+Number(p.values.european_aqi).toFixed(1)+" · "+categories[b]+" · "+timeText(p.time));
   rect.bindTooltip("European AQI "+safe(p.values.european_aqi)+" · "+categories[b]);rect.addTo(airLayer);
