@@ -62,6 +62,7 @@ function setLayer(name){selected=name;document.querySelectorAll(".layer-card").f
  if((name==="carbon"||name==="waste")&&view==="forecast"){$("time-view").value="historical";view="historical"}
  $("time-view").querySelector('option[value="forecast"]').disabled=(name==="carbon"||name==="waste");
  setView(view);airLayer.clearLayers();riverLayer.clearLayers();featuresLayer.clearLayers();render();
+ if(name==="river"&&riverStations.length)showRiverExtent();
 }
 function setView(value){
  if((selected==="carbon"||selected==="waste")&&value==="forecast")value="historical";
@@ -228,6 +229,11 @@ async function fetchRiverAndHistory(s){const latest=await latestReading(s);if(se
   }catch(e){setMsg("chart-footnote","Experimental river prediction unavailable: "+e.message+". Observations shown without extrapolation.");}
  }
 }catch(e){drawChart(null,"Historical readings unavailable: "+e.message)}
+}
+function showRiverExtent(){
+ if(selected!=="river"||!riverStations.length)return;
+ const bounds=L.latLngBounds(riverStations.map(s=>[s.lat,s.lon]));
+ if(bounds.isValid())map.fitBounds(bounds,{padding:[24,24],maxZoom:11});
 }
 function renderRiver(){legend([["River monitoring station","#2478a5"]],"Environment Agency stations");$("map-legend").hidden=false;
  const search=$("station-search")?.value?.toLowerCase()||"";let count=0,withMeasures=0;const list=$("list-items");list.replaceChildren();
@@ -421,13 +427,23 @@ async function loadRiver(){
   }else{
    let raw;
    try{raw=await getJSON(backend(cfg.stationsPath||"/api/v1/river/stations"),25000)}
-   catch{raw=await getJSON(EA+"/id/stations?parameter=level&lat=52.4862&long=-1.8904&dist=30&_limit=500",25000)}
+   catch{raw=await getJSON(EA+"/id/stations?parameter=level&lat=52.4862&long=-1.8904&dist=40&_limit=1000",30000)}
    items=raw.data?.items||raw.items;
   }
   if(!Array.isArray(items))throw Error("Unexpected river point data");
-  riverStations=items.map(normalizeStation).filter(Boolean);
+  const stations=items.map(normalizeStation).filter(Boolean);
+  // Avoid duplicate markers for identical reference IDs while retaining stations without readings.
+  const distinct=new Map();
+  for(const s of stations){
+    const id=s.id!=="Unavailable"?s.id:s.lat.toFixed(5)+","+s.lon.toFixed(5)+"|"+s.name;
+    const prior=distinct.get(id);
+    if(!prior||(!prior.measure&&s.measure))distinct.set(id,s);
+  }
+  if(!distinct.size)throw Error("No stations returned with valid coordinates");
+  riverStations=[...distinct.values()];
   fetchedTimes.river=Date.now()/1000;
-  if(selected==="river")render();
+  if(selected==="river"){render();showRiverExtent();}
+  setMsg("refresh-note",riverStations.length+" distinct Environment Agency river-monitoring locations loaded within 40 km of Birmingham; readings fetched when selected.");
  }catch(e){if(selected==="river")setMsg("refresh-note","River monitoring stations unavailable: "+e.message)}
 }
 function airPoints(){const pts=[];for(let r=-3;r<=3;r++)for(let c=-4;c<=4;c++)pts.push({lat:Number((CENTER[0]+r*.1).toFixed(4)),lon:Number((CENTER[1]+c*.1).toFixed(4))});return pts}
