@@ -525,10 +525,10 @@ async function refresh(){const btn=$("refresh");btn.disabled=true;setMsg("refres
 $("basemap-select").addEventListener("change",e=>setBase(e.target.value));
 document.querySelectorAll(".layer-card").forEach(b=>b.addEventListener("click",()=>setLayer(b.dataset.layer)));
 $("time-view").addEventListener("change",e=>setView(e.target.value));
-$("period").addEventListener("change",()=>{if(selected==="air"&&view==="forecast"){render();if(airSamples.length)loadAQITrendForSample(defaultAirSample())}else render()});
-$("pollutant").addEventListener("change",()=>{if(selected==="air"&&view==="forecast")loadAqiPredictionGrid();else render()});
+$("period").addEventListener("change",()=>{if(selected==="air"&&view==="forecast")loadAqiPredictionGrid();else render()});
+$("pollutant").addEventListener("change",()=>{if(selected==="air"&&view==="forecast"){render();if(airSamples.length)loadAQITrendForSample(defaultAirSample())}else render()});
 $("opacity").addEventListener("input",render);
-$("reset-map").addEventListener("click",()=>{map.setView(CENTER,9);map.invalidateSize(true)});
+$("reset-map").addEventListener("click",()=>{map.setView(CENTER,10);map.invalidateSize(true)});
 $("list-view").addEventListener("click",()=>{$("list-panel").hidden=!$("list-panel").hidden;if(!$("list-panel").hidden&&selected!=="river"){$("list-items").textContent="Choose River levels to list station records."}});
 $("station-search").addEventListener("input",()=>{if(selected==="river")renderRiver()});
 $("refresh").addEventListener("click",refresh);
