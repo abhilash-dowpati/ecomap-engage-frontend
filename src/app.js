@@ -142,7 +142,7 @@ function renderAir(){
      layer.addTo(airLayer);
      addAqiCellLabel(Number(props.sampleLatitude),Number(props.sampleLongitude),value,b,true);
    }
-   setMsg("mapped-count",count||"—");setMsg("data-count",dataCount||"—");$("map-legend").hidden=false;
+   setMsg("mapped-count",sourceCells.length||"—");setMsg("data-count",dataCount||"—");$("map-legend").hidden=false;
    if(!count)drawChart(null,"Local AQI predictions not available","Model training requires sufficiently continuous past hourly data. No source forecast is substituted.");
    return;
  }
