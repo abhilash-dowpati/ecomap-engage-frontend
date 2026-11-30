@@ -1,0 +1,30 @@
+name: Live browser UI verification
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  browser-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install browser tooling
+        run: |
+          npm install --no-save playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Allow Railway site refresh
+        run: sleep 20
+      - name: Exercise live Leaflet dashboard, all layers and forecast charts
+        run: node tests/browser_smoke.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ecomap-browser-check
+          path: |
+            browser_audit.json
+            ecomap-live-browser.png
+          if-no-files-found: ignore
