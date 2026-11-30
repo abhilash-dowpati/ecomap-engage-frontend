@@ -15,7 +15,14 @@ await check('load',async()=>{
 await check('aqi_model_forecast',async()=>{
  await page.waitForFunction(()=>document.querySelector('#mapped-count')?.textContent?.trim()==='63',undefined,{timeout:90000});
  await page.waitForFunction(()=>document.querySelector('#chart-status')?.textContent?.includes('prediction'),undefined,{timeout:70000});
- await page.waitForFunction(()=>document.querySelectorAll('.aqi-grid-number').length>=60,undefined,{timeout:20000});
+ await page.waitForFunction(()=>document.querySelectorAll('.aqi-grid-number').length>=60,undefined,{timeout:20000}).catch(async e=>{
+  console.log('AQI DIAGNOSTIC',JSON.stringify({
+   count:await page.locator('.aqi-grid-number').count(),
+   status:await page.locator('#chart-status').innerText(),
+   note:await page.locator('#refresh-note').innerText(),
+   mode:await page.locator('#time-view').inputValue()
+  }));throw e;
+ });
  return {mapped:await page.locator('#mapped-count').innerText(),
   chart:await page.locator('#chart-status').innerText(),
   chartPaths:await page.locator('#trend-chart path').count(),
@@ -32,7 +39,16 @@ for(const [key,count] of [['river',86],['carbon',7],['waste',7]]){
 await check('district_area_interaction',async()=>{
  for(const name of ['carbon','waste']){
   await page.locator('#layer-'+name).click();
-  await page.waitForFunction(()=>document.querySelectorAll('.district-reading').length===7,undefined,{timeout:30000});
+  await page.waitForFunction(()=>document.querySelectorAll('.district-reading').length===7,undefined,{timeout:30000}).catch(async e=>{
+   console.log('DISTRICT DIAGNOSTIC',JSON.stringify({
+    kind:name,
+    mapped:await page.locator('#mapped-count').innerText(),
+    detail:(await page.locator('#feature-details').innerText()).slice(0,1200),
+    count:await page.locator('.district-reading').count(),
+    mapLabels:await page.locator('.district-map-label').count(),
+    year:await page.locator('#period').inputValue()
+   }));throw e;
+  });
   const readings=await page.locator('.district-reading').allTextContents();
   if(readings.some(x=>/N\/A/.test(x)))throw Error(name+' has one or more unavailable published district values');
   await page.locator('.district-reading').first().click();
