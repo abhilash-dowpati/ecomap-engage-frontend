@@ -48,3 +48,13 @@ button,input,select{font:inherit}button{cursor:pointer}button:focus-visible,inpu
 .aqi-grid-grade{font-size:10px;font-weight:700;line-height:1.1;border-radius:4px;padding:1px 4px;background:#ffffffe0}
 .aqi-prediction-label .aqi-grid-number:after{content:"*";font-size:11px;vertical-align:top;margin-left:1px}
 @media(max-width:730px){.aqi-grid-number{font-size:15px}.aqi-grid-grade{font-size:9px}}
+
+/* Map-area labels and complete district reading list */
+.district-label-anchor{pointer-events:none!important;background:transparent;border:0}
+.district-map-label{width:120px;min-height:42px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:1px;pointer-events:none;text-align:center;color:#173e36;text-shadow:0 1px 2px #fff,0 0 4px #fff}
+.district-map-label strong{font-size:11px;line-height:1.2;background:#ffffffdc;border-radius:4px;padding:1px 4px}
+.district-map-label span{font-size:12px;font-weight:800;border-radius:4px;padding:1px 5px;background:#ffffffe8;white-space:nowrap}
+.district-reading-list{display:flex;flex-direction:column;gap:6px;margin-top:13px}
+.district-reading-list>strong{font-size:12px;margin-bottom:3px}
+.district-reading{width:100%;text-align:left;border:1px solid #dbe6de;border-radius:6px;background:#f9fbf9;padding:8px 9px;font-size:12px;color:#1d4b3f}
+.district-reading:hover{background:#ecf5ef}
