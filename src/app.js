@@ -104,7 +104,7 @@ function renderAir(){
      const layer=L.geoJSON(feature,{style:{color:"#fff",weight:.5,fillColor:palette[b],fillOpacity:opacity}});
      layer.bindTooltip("Experimental predicted AQI "+value.toFixed(1)+" · "+categories[b]);
      layer.on("click",()=>{
-       info("AQI prediction · model grid",["Predicted "+currentPollutant()+": "+value.toFixed(2),
+       info("AQI prediction · model grid",["Predicted European AQI: "+value.toFixed(2),
          "Forecast: "+timeText(props.predictionTime),"Model: "+safe(props.model),
          "Chronological test MAE: "+safe(props.validation?.modelMAE),
          "Persistence MAE: "+safe(props.validation?.persistenceMAE),
@@ -460,8 +460,8 @@ async function loadAqiPredictionGrid(){
  if(selected!=="air"||view!=="forecast")return;
  const request=++lastPredictionRequest;
  const horizon=Number($("period").value)||24;
- const variable=currentPollutant();
- predictedAqiGrid=null;setMsg("refresh-note","Training independent historical-data AQI models for map grid…");
+ const variable="european_aqi"; // Map colours always use the European AQI scale, never pollutant concentration thresholds.
+ predictedAqiGrid=null;setMsg("refresh-note","Training European AQI models for colour-graded grid…");
  try{
   const url=backend("/api/v1/predictions/aqi-grid?variable="+encodeURIComponent(variable)+"&horizon="+horizon+"&method="+forecastModel);
   const result=await getJSON(url,100000);
@@ -525,7 +525,7 @@ async function refresh(){const btn=$("refresh");btn.disabled=true;setMsg("refres
 $("basemap-select").addEventListener("change",e=>setBase(e.target.value));
 document.querySelectorAll(".layer-card").forEach(b=>b.addEventListener("click",()=>setLayer(b.dataset.layer)));
 $("time-view").addEventListener("change",e=>setView(e.target.value));
-$("period").addEventListener("change",()=>{if(selected==="air"&&view==="forecast")loadAqiPredictionGrid();else render()});
+$("period").addEventListener("change",()=>{if(selected==="air"&&view==="forecast"){render();if(airSamples.length)loadAQITrendForSample(defaultAirSample())}else render()});
 $("pollutant").addEventListener("change",()=>{if(selected==="air"&&view==="forecast")loadAqiPredictionGrid();else render()});
 $("opacity").addEventListener("input",render);
 $("reset-map").addEventListener("click",()=>{map.setView(CENTER,9);map.invalidateSize(true)});
