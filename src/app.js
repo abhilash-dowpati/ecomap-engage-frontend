@@ -644,7 +644,7 @@ $("period").addEventListener("change",()=>{if(selected==="air"&&view==="forecast
 $("pollutant").addEventListener("change",()=>{if(selected==="air"&&view==="forecast"){render();if(airSamples.length)loadAQITrendForSample(defaultAirSample())}else render()});
 $("opacity").addEventListener("input",render);
 $("reset-map").addEventListener("click",()=>{map.setView(CENTER,10);map.invalidateSize(true)});
-$("list-view").addEventListener("click",()=>{$("list-panel").hidden=!$("list-panel").hidden;if(!$("list-panel").hidden&&selected!=="river"){$("list-items").textContent="Choose River levels to list station records."}});
+$("list-view").addEventListener("click",()=>{$("list-panel").hidden=!$("list-panel").hidden;if(!$("list-panel").hidden)render()});
 $("station-search").addEventListener("input",()=>{if(selected==="river")renderRiver()});
 $("refresh").addEventListener("click",refresh);
 $("auto-refresh").addEventListener("change",e=>{clearInterval(window.ecoRefreshTimer);if(e.target.checked)window.ecoRefreshTimer=setInterval(refresh,300000)});
