@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>EcoMap Engage — Birmingham River Observatory</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyo5fOWLv2sEc6g=" crossorigin=""/>
+<link rel="stylesheet" href="./src/styles.css"/></head>
+<body><header><h1>EcoMap Engage</h1><p>Environmental monitoring prototype — Birmingham</p></header>
+<main><aside><h2>Environmental layers</h2><label><input type="checkbox" id="river-toggle" checked> River monitoring stations</label>
+<p class="note">Flood warnings, air quality, carbon emissions, waste and authority boundaries are planned layers. They are not represented as connected here.</p>
+<label for="search">Search stations</label><input id="search" type="search" placeholder="Station or river name"/>
+<button id="refresh">Refresh from backend</button><p role="status" id="status" aria-live="polite">Waiting for environmental data…</p>
+<p id="metadata"></p><ol id="stations" aria-label="River monitoring station list"></ol>
+</aside><section aria-label="Birmingham interactive monitoring map"><div id="map"></div></section></main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="./src/config.js"></script><script src="./src/app.js"></script></body></html>
