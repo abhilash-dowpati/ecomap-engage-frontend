@@ -27,7 +27,7 @@ map.getPane("aqi-labels").style.pointerEvents="none";
 map.createPane("district-labels");map.getPane("district-labels").style.zIndex=470;
 map.getPane("district-labels").style.pointerEvents="none";
 const airLayer=L.layerGroup().addTo(map),riverLayer=L.layerGroup().addTo(map),floodLayer=L.layerGroup().addTo(map),featuresLayer=L.layerGroup().addTo(map);
-let selected="air",view="forecast",airSamples=[],riverStations=[],floodItems=[],hasAir=false,selectedFeature=null;
+let selected="air",view="current",airSamples=[],riverStations=[],floodItems=[],hasAir=false,selectedFeature=null;
 let fetchedTimes={air:null,river:null,flood:null},requestNumber=0;
 let annualBoundary=null;
 let sevenAuthorityBoundaries=null;
@@ -86,10 +86,19 @@ function setView(value){
  render();if(selected==="air"&&view==="forecast")loadAqiPredictionGrid();
 }
 function pointData(sample){if(view==="forecast")return null;const d=sample.data;if(!d)return null;const key=currentPollutant();const hourly=d.hourly||{},times=hourly.time||[];const target=Date.now()+ (view==="historical"?-Number($("period").value)*3600000:0);
- if(view==="current"&&d.current&&d.current.european_aqi!=null)return{values:d.current,time:d.current.time,forecast:false};
+ if(view==="current"&&d.current&&d.current.european_aqi!=null){
+  const observed=Number(d.current.time)*1000;
+  if(Number.isFinite(observed)&&observed<=Date.now()+3600000)
+   return{values:d.current,time:d.current.time,forecast:false};
+ }
  let best=-1,bestDiff=Infinity;
- for(let i=0;i<times.length;i++){const diff=Math.abs((Number(times[i])*1000)-target);if(diff<bestDiff){bestDiff=diff;best=i}}
- if(best<0 || bestDiff>4*3600000)return null;
+ for(let i=0;i<times.length;i++){
+  const timestamp=Number(times[i])*1000;
+  if(!Number.isFinite(timestamp)||timestamp>Date.now()+3600000)continue;
+  if(view==="historical"&&timestamp>target)continue;
+  const diff=Math.abs(timestamp-target);if(diff<bestDiff){bestDiff=diff;best=i}
+ }
+ if(best<0 || (view==="historical"&&bestDiff>4*3600000))return null;
  const values={};for(const k of ["european_aqi","pm2_5","pm10","nitrogen_dioxide","ozone"])values[k]=hourly[k]?.[best]??null;
  return{values,time:Number(times[best]),forecast:view==="forecast",nearestHours:bestDiff/3600000};
 }
