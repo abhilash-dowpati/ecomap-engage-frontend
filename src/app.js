@@ -24,6 +24,8 @@ map.createPane("flood");map.getPane("flood").style.zIndex=410;
 map.createPane("river");map.getPane("river").style.zIndex=450;
 map.createPane("aqi-labels");map.getPane("aqi-labels").style.zIndex=465;
 map.getPane("aqi-labels").style.pointerEvents="none";
+map.createPane("district-labels");map.getPane("district-labels").style.zIndex=470;
+map.getPane("district-labels").style.pointerEvents="none";
 const airLayer=L.layerGroup().addTo(map),riverLayer=L.layerGroup().addTo(map),floodLayer=L.layerGroup().addTo(map),featuresLayer=L.layerGroup().addTo(map);
 let selected="air",view="forecast",airSamples=[],riverStations=[],floodItems=[],hasAir=false,selectedFeature=null;
 let fetchedTimes={air:null,river:null,flood:null},requestNumber=0;
@@ -232,85 +234,81 @@ function showDataset(kind){
  const title=kind==="carbon"?"Carbon emissions":"Waste management";
  const spec=sevenAuthorityValues?.[kind];
  const areas=sevenAuthorityValues?.areas||[];
- const chosen=$("period").value||yearOf(kind);
+ const period=$("period").value||yearOf(kind);
  const cats=annualCategories(kind);
- legend(cats.map(q=>[q.name,q.color]),kind==="carbon"?"Greenhouse gases · tCO₂e/person":"Household recycling · %");
+ const unit=kind==="carbon"?"tCO₂e/person/year":"%";
+ legend([...cats.map(q=>[q.name,q.color]),["Unavailable","#b7c1bb"]],
+  kind==="carbon"?"Greenhouse gases · tCO₂e/person":"Household recycling · %");
  $("map-legend").hidden=false;
  const features=sevenAuthorityBoundaries?.features||[];
+ const list=$("list-items");list.replaceChildren();
  if(!features.length||!areas.length){
-   const reason=!areas.length?"Seven-district official annual records unavailable":"Seven district boundary geometries unavailable";
-   info(title,[reason,"No polygons or invented neighbourhood estimates are shown.","Previously verified Birmingham-wide records are retained in the backend."]);
-   setMsg("mapped-count",features.length?features.length:"—");
-   setMsg("data-count","—");
-   drawChart(null,reason);
-   return;
+  const reason=features.length?"Official seven-district statistics not loaded":"Official seven-district boundaries not loaded";
+  info(title,[reason,"Previous data remains available if already loaded; missing values are not invented."]);
+  setMsg("mapped-count",features.length||"—");setMsg("data-count","—");drawChart(null,reason);return;
  }
- let matched=0;
- const visible=[];
- const byCode=new Map(areas.map(x=>[x.code,x]));
- const codeOf=p=>p?.areaCode||p?.LAD25CD;
+ const byCode=new Map(areas.map(a=>[a.code,a]));
+ const prepared=[];
  for(const feature of features){
-   const props=feature.properties||{};
-   const code=codeOf(props);
-   const area=byCode.get(code);
-   if(!area)continue;
-   matched++;
-   const name=area.name||props.name||"Unnamed district";
-   const valRaw=area[kind]?.[chosen];
-   const value=valRaw===null||valRaw===undefined?null:Number(valRaw);
-   const usable=value!==null&&Number.isFinite(value);
-   if(usable)visible.push({name,value,code});
-   const matching=usable?cats.find(x=>value<=x.max):null;
-   const color=matching?.color||"#b7c1bb";
-   const unit=kind==="carbon"?"tCO₂e/person/year":"%";
-   const layer=L.geoJSON(feature,{style:{
-      color:"#ffffff",weight:2.1,fillColor:color,fillOpacity:Math.max(0.1,Number($("opacity").value)/100)
-    }}).addTo(featuresLayer);
-   const popup=document.createElement("div");
-   popup.append(el("strong",name),el("p","Area code: "+code),
-    el("p","Reporting period: "+chosen),
-    el("p",usable?"Value: "+value.toFixed(1)+" "+unit:"No verified value for selected year"),
-    el("p","Published annual local-authority statistic — not live or point-level data."));
-   layer.bindPopup(popup);
-   layer.on("click",()=>{
-     info(name,["Area: "+code,"Reporting period: "+chosen,
-       usable?"Recorded value: "+value.toFixed(1)+" "+unit:"No value available",
-       "Source: "+safe(spec?.publisher),"Data are published annually; no interpolated historic values."]);
-     const rawYears=Object.keys(area[kind]||{}).sort();
-     const points=rawYears.map(y=>{
-       const v=Number(area[kind][y]);
-       const date=Date.UTC(Number(y.slice(0,4)),0,1);
-       return{time:date,value:v};
-     }).filter(p=>Number.isFinite(p.value)&&Number.isFinite(p.time)&&inSelectedDates(p.time));
-     drawChart(points,kind==="carbon"?"Historical emissions · "+name:"Historical recycling · "+name,
-       rawYears.length<2?"Only one officially recorded year is available; a temporal trend cannot yet be inferred.":"Official published yearly records · "+unit);
-   });
+  const code=feature.properties?.areaCode||feature.properties?.LAD25CD;
+  const area=byCode.get(code);if(!area)continue;
+  const raw=area[kind]?.[period],value=raw===null||raw===undefined?NaN:Number(raw);
+  const valid=Number.isFinite(value)&&value>=0&&(kind!=="waste"||value<=100);
+  const color=valid?(cats.find(q=>value<=q.max)?.color||"#b7c1bb"):"#b7c1bb";
+  prepared.push({code,area,feature,name:area.name||feature.properties?.name||code,value,valid,color});
  }
- setMsg("mapped-count",matched);setMsg("data-count",visible.length);
- info(title,[
-   "Seven metropolitan districts · "+chosen,
-   visible.length+" of "+matched+" areas have values.",
-   kind==="carbon"?"Measure: territorial greenhouse-gas emissions per person":"Measure: household recycling/reuse/composting rate",
-   "Source: "+safe(spec?.publisher),
-   "Data are annual published records, not live sensors.",
-   "Select a coloured area to inspect its value and available historical trend."
- ]);
- const list=$("list-items");
- list.replaceChildren();const block=el("div",undefined,"feature-list");list.append(block);
- for(const item of visible.sort((a,b)=>b.value-a.value)){
-   const button=el("button",item.name+" · "+item.value.toFixed(1)+(kind==="carbon"?" tCO₂e/person":"%"));
-   button.onclick=()=>{
-     const found=features.find(f=>codeOf(f.properties)===item.code);
-     if(found){const bounds=L.geoJSON(found).getBounds();if(bounds.isValid())map.fitBounds(bounds,{padding:[30,30],maxZoom:11})}
-     info(item.name,["Value: "+item.value.toFixed(1)+(kind==="carbon"?" tCO₂e/person":"%"),
-       "Period: "+chosen,"Source: "+safe(spec?.publisher)]);
-   };block.append(button);
+ function selectArea(row,zoom=false){
+  const areaName=row.name;
+  const lines=["District: "+row.code,"Period: "+period,
+   row.valid?"Published value: "+row.value.toFixed(1)+" "+unit:"No verified record for this period",
+   "Publisher: "+safe(spec?.publisher),
+   "Annual reporting period; not a live sensor reading."];
+  info(areaName,lines);
+  const source=el("a","Official data source ↗");
+  source.href=spec?.sourceUrl||"#";source.target="_blank";source.rel="noopener noreferrer";
+  $("feature-details").append(source);
+  const annual=Object.entries(row.area[kind]||{}).map(([yr,val])=>({
+   time:Date.UTC(Number(String(yr).slice(0,4)),0,1),value:Number(val)
+  })).filter(p=>Number.isFinite(p.time)&&Number.isFinite(p.value)).sort((a,b)=>a.time-b.time);
+  drawChart(annual,annual.length>=2?"Published annual trend · "+areaName:"Annual record · "+areaName,
+   annual.length>=2?"Annual records, "+unit+". No missing-year interpolation.":"A trend requires two or more published years. No forecast is inferred from a single reading.");
+  if(zoom){const bounds=L.geoJSON(row.feature).getBounds();if(bounds.isValid())map.fitBounds(bounds,{padding:[32,32],maxZoom:11})}
  }
- drawChart(null,visible.length+" districts have published data for "+chosen,
-  "Select any district polygon to inspect its record. No prediction is generated from a single annual observation.");
- const anchor=el("a","Official published data source ↗");
- anchor.href=spec?.sourceUrl||"#";anchor.target="_blank";anchor.rel="noopener noreferrer";
- $("feature-details").append(anchor);
+ const records=el("div",undefined,"district-reading-list");
+ records.append(el("strong","All seven districts · "+period));
+ for(const row of prepared){
+  const geo=L.geoJSON(row.feature,{style:{color:"#fff",weight:2.1,fillColor:row.color,
+   fillOpacity:Math.max(.15,Number($("opacity").value)/100)}}).addTo(featuresLayer);
+  const valueText=row.valid?row.value.toFixed(1)+(kind==="waste"?"%":" tCO₂e/person"):"N/A";
+  const popup=el("div");
+  popup.append(el("strong",row.name),el("p",valueText),el("p","Published "+period),
+   el("p","Click for district trend and data source"));
+  geo.bindPopup(popup);
+  geo.on("click",()=>selectArea(row,false));
+  const bounds=geo.getBounds();
+  if(bounds.isValid()){
+   const p=bounds.getCenter();
+   const html='<div class="district-map-label"><strong>'+row.name.replace(/[&<>"']/g,"")+
+    '</strong><span>'+valueText+'</span></div>';
+   L.marker(p,{pane:"district-labels",interactive:false,keyboard:false,
+    icon:L.divIcon({html,className:"district-label-anchor",iconSize:[120,43],iconAnchor:[60,22]})}).addTo(featuresLayer);
+  }
+  const button=el("button",row.name+" · "+valueText,"district-reading");
+  button.style.borderLeft="4px solid "+row.color;
+  button.addEventListener("click",()=>{selectArea(row,true);geo.openPopup()});
+  records.append(button);
+ }
+ const summary=["Reporting period: "+period,
+   prepared.filter(x=>x.valid).length+" / "+prepared.length+" district readings available.",
+   "Select a polygon, label or district below for details and trend.",
+   "Source: "+safe(spec?.publisher)];
+ info(title,summary);
+ $("feature-details").append(records);
+ setMsg("mapped-count",prepared.length);setMsg("data-count",prepared.filter(x=>x.valid).length);
+ const listWrap=el("div",undefined,"feature-list");
+ for(const row of prepared){const b=el("button",row.name+" · "+(row.valid?row.value.toFixed(1)+" "+unit:"N/A"));b.onclick=()=>selectArea(row,true);listWrap.append(b)}
+ list.append(listWrap);
+ drawChart(null,"Click a district for its historical trend","Records are published annually. Missing years are not predicted.");
 }
 function inSelectedDates(t){
  const from=$("history-from")?.value,to=$("history-to")?.value;
@@ -363,7 +361,13 @@ async function loadFloodPolygons(){
   for(const feature of geo.features){
    const level=feature.properties?.severityLevel;
    L.geoJSON(feature,{pane:"flood",style:{color:severityColour(level),fillColor:severityColour(level),weight:2,fillOpacity:.2}})
-    .bindPopup("Official flood warning: "+safe(feature.properties?.description)+" · "+safe(feature.properties?.timeMessageChanged)).addTo(floodLayer);
+    .bindPopup("Official flood warning: "+safe(feature.properties?.description)+" · "+safe(feature.properties?.timeMessageChanged))
+    .on("click",()=>{
+     info("Official flood warning",["Area: "+safe(feature.properties?.description),
+       "Severity level: "+safe(level),"Last message change: "+timeText(feature.properties?.timeMessageChanged),
+       "Source: Environment Agency official warning polygon","This is an issued warning, not an ML prediction."]);
+     drawChart(null,"Flood warning history","See the separately collected warning-snapshot timeline in the right panel. No area-level prediction is inferred.");
+    }).addTo(floodLayer);
   }
   if(geo.metadata?.unmappedWarnings)setMsg("flood-status",$("flood-status").textContent+" · Some boundaries unavailable");
  }catch(err){
@@ -375,7 +379,10 @@ async function loadFloodPolygons(){
     if(!geometry?.type)continue;
     const colour=severityColour(warning.severityLevel);
     L.geoJSON(geometry,{pane:"flood",style:{color:colour,fillColor:colour,weight:2,fillOpacity:.18}})
-     .bindPopup("Official flood warning: "+safe(warning.description)).addTo(floodLayer);
+     .bindPopup("Official flood warning: "+safe(warning.description))
+     .on("click",()=>{info("Official flood warning",["Area: "+safe(warning.description),
+      "Severity: "+safe(warning.severityLevel),"Source: Environment Agency",
+      "Current official alert, not an ML forecast."]);}).addTo(floodLayer);
    }catch{ /* Keep other official warning areas on the map. */ }
   }
  }
