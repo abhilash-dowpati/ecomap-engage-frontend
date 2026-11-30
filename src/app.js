@@ -145,14 +145,26 @@ function renderAir(){
      layer.bindPopup("Grid: "+selectedLocation+" · predicted European AQI "+value.toFixed(1)+" · "+categories[b]+" · "+timeText(props.predictionTime));
      layer.on("click",()=>{
        selectedFeature={kind:"air-forecast",lat:Number(props.sampleLatitude),lon:Number(props.sampleLongitude)};
-       info("AQI grid · "+selectedLocation,["Predicted European AQI: "+value.toFixed(2),
-         "Forecast: "+timeText(props.predictionTime),"Model: "+safe(props.model),
+       const sample=airSamples.find(s=>Math.abs(s.lat-Number(props.sampleLatitude))<.001&&Math.abs(s.lon-Number(props.sampleLongitude))<.001);
+       const sampleValues=sample?.data?.current||{};
+       info("AQI grid · "+selectedLocation,[
+         "Coordinates: "+selectedLocation,
+         "Predicted European AQI: "+value.toFixed(2)+" · "+categories[b],
+         "Predicted for: "+timeText(props.predictionTime),
+         "Latest modelled AQI: "+safe(sampleValues.european_aqi),
+         "PM₂.₅: "+safe(sampleValues.pm2_5)+" µg/m³",
+         "PM₁₀: "+safe(sampleValues.pm10)+" µg/m³",
+         "NO₂: "+safe(sampleValues.nitrogen_dioxide)+" µg/m³",
+         "O₃: "+safe(sampleValues.ozone)+" µg/m³",
+         "Historical model time: "+timeText(sampleValues.time),
+         "Forecast method: "+safe(props.model),
          "Chronological test MAE: "+safe(props.validation?.modelMAE),
          "Persistence MAE: "+safe(props.validation?.persistenceMAE),
-         "Source: local fitted model, trained only on historical model estimates",
-         "Not an official forecast or measured sensor value."]);
-       const sample=airSamples.find(s=>Math.abs(s.lat-Number(props.sampleLatitude))<.001&&Math.abs(s.lon-Number(props.sampleLongitude))<.001);
+         "Historical data: CAMS Europe / Open-Meteo; forecast: local trained model",
+         "Experimental estimate, not ground-sensor readings or an official warning."
+       ]);
        if(sample)loadAQITrendForSample(sample);
+       else drawChart(null,"Selected grid historical input unavailable","No historical data returned for these grid coordinates.");
      });
      layer.addTo(airLayer);
 
