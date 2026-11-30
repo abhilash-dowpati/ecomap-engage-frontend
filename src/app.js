@@ -34,6 +34,7 @@ let annualBoundary=null;
 let sevenAuthorityBoundaries=null;
 let sevenAuthorityValues=null;
 let predictedAqiGrid=null, lastPredictionRequest=0, forecastModel="ridge";
+let archivedAQI=null, archivedAQIRange=null, historicalRequest=0;
 const annualData={carbon:null,waste:null};
 const annualPaths={carbon:'/api/v1/carbon/emissions',waste:'/api/v1/waste/management'};
 const palette=["#25866b","#7bbf70","#e9c94c","#ed973d","#d84f52","#843f85"];
@@ -68,13 +69,68 @@ function setLayer(name){selected=name;document.querySelectorAll(".layer-card").f
 function dateLabel(ms){return new Date(ms).toISOString().slice(0,10)}
 function historyBounds(){
  const now=Date.now();
- if(selected==="air"){
-  const time=airSamples.flatMap(s=>s.data?.hourly?.time||[]).map(t=>Number(t)*1000)
-   .filter(t=>Number.isFinite(t)&&t<=now);
-  if(time.length)return [dateLabel(Math.min(...time)),dateLabel(Math.max(...time))];
-  return [dateLabel(now-7*86400000),dateLabel(now)];
- }
+ if(selected==="air")return ["2023-10-01",dateLabel(now)];
  return [dateLabel(now-13*86400000),dateLabel(now)];
+}
+function selectedAQISamples(){
+ return view==="historical"&&archivedAQIRange===selectedHistoryPeriod()&&archivedAQI?.length
+   ?archivedAQI:airSamples;
+}
+function locateSelectedAQISample(){
+ const loc=selectedFeature;
+ if(loc?.kind!=="air"&&!loc?.kind?.startsWith("air-"))return null;
+ const coords=loc.sample||loc;
+ return selectedAQISamples().find(s=>Math.abs(s.lat-coords.lat)<0.001&&Math.abs(s.lon-coords.lon)<0.001)||null;
+}
+async function loadArchivedAQI(){
+ if(selected!=="air"||view!=="historical")return;
+ const key=selectedHistoryPeriod();
+ const request=++historicalRequest;
+ const start=$("history-from").value,end=$("history-to").value;
+ if(!start||!end||start>end)return;
+ const days=Math.round((Date.parse(end+"T00:00:00Z")-Date.parse(start+"T00:00:00Z"))/86400000);
+ if(days>30){
+  archivedAQI=null;archivedAQIRange=null;
+  $("history-date-help").textContent="Select up to 31 calendar days per request; wider historical ranges can be inspected one month at a time.";
+  render();drawChart(null,"Choose a range of 31 days or fewer");
+  return;
+ }
+ // For the recent rolling window use already-fetched CAMS model history.
+ const rollingEarliest=airSamples.flatMap(s=>s.data?.hourly?.time||[]).map(t=>Number(t)*1000)
+  .filter(t=>Number.isFinite(t)&&t<=Date.now());
+ const earliest=rollingEarliest.length?dateLabel(Math.min(...rollingEarliest)):"";
+ if(earliest&&start>=earliest&&end<=dateLabel(Date.now())){
+  archivedAQI=null;archivedAQIRange=null;
+  render();
+  const sample=locateSelectedAQISample()||defaultAirSample();
+  if(sample)renderAirChart(sample);
+  return;
+ }
+ $("history-date-help").textContent="Loading archived CAMS Europe values for "+key+" · 63 grid locations…";
+ setMsg("refresh-note","Retrieving real historic CAMS Europe model values for "+key+"…");
+ try{
+  const result=await getJSON(backend("/api/v1/spatial/aqi-grid/history?start_date="+start+"&end_date="+end),90000);
+  if(request!==historicalRequest||selected!=="air"||view!=="historical"||selectedHistoryPeriod()!==key)return;
+  if(result.type!=="FeatureCollection"||!Array.isArray(result.features)||result.features.length!==63)
+   throw Error("Invalid historical grid response");
+  const samples=result.features.map(f=>({
+    lat:Number(f.properties.sampleLatitude),lon:Number(f.properties.sampleLongitude),
+    data:{hourly:f.properties.hourly,current:null}
+  })).filter(s=>Number.isFinite(s.lat)&&Number.isFinite(s.lon));
+  archivedAQI=samples;archivedAQIRange=key;
+  render();
+  const sample=locateSelectedAQISample()||defaultAirSample();
+  if(sample)renderAirChart(sample);
+  $("history-date-help").textContent="Loaded "+(result.metadata?.cellsWithAQIData||0)+
+   " / 63 grids with archived AQI values for "+key+". Model estimates, not ground sensors.";
+  setMsg("refresh-note","Historical CAMS Europe archive loaded: "+key);
+ }catch(e){
+  if(request!==historicalRequest)return;
+  archivedAQI=null;archivedAQIRange=null;
+  render();
+  $("history-date-help").textContent="Archived source unavailable: "+e.message+". No values have been estimated.";
+  setMsg("refresh-note","Historical AQI archive request failed: "+e.message);
+ }
 }
 function updateCalendar(){
  const show=view==="historical"&&(selected==="air"||selected==="river");
@@ -84,10 +140,12 @@ function updateCalendar(){
  const [min,max]=historyBounds();
  const from=$("history-from"),to=$("history-to");
  for(const picker of [from,to]){picker.min=min;picker.max=max}
- if(!from.value||from.value<min||from.value>max)from.value=min;
+ if(!from.value||from.value<min||from.value>max)from.value=selected==="air"?dateLabel(Date.now()-6*86400000):min;
  if(!to.value||to.value<min||to.value>max)to.value=max;
- $("history-date-help").textContent=(selected==="air"?"CAMS model history":"Environment Agency station history")+
-  " available: "+min+" to "+max+". No missing observations are invented.";
+ $("history-date-help").textContent=(selected==="air"?
+  "CAMS Europe model archive: October 2023 onward. Select up to 31 days at a time.":
+  "Environment Agency station history: last 14 days. Monitoring dates vary by station.")+
+  " Available calendar dates: "+min+" to "+max+". No missing values are invented.";
 }
 function historyTarget(){
  const to=$("history-to").value;
@@ -105,6 +163,8 @@ function onHistoryDateChange(){
  }
  $("history-date-help").textContent="Showing recorded data from "+selectedHistoryPeriod()+". Empty periods are not interpolated.";
  if(selected==="air"){
+  loadArchivedAQI();
+  return;
   render();
   if(selectedFeature?.kind==="air"&&selectedFeature.sample){
    const value=pointData(selectedFeature.sample);
@@ -143,6 +203,7 @@ function setView(value){
  for(const [key,label] of options){const opt=el("option",label);opt.value=key;$("period").append(opt)}
  if([...$("period").options].some(o=>o.value===previous))$("period").value=previous;
  render();if(selected==="air"&&view==="forecast")loadAqiPredictionGrid();
+ if(selected==="air"&&view==="historical")loadArchivedAQI();
 }
 function pointData(sample){if(view==="forecast")return null;const d=sample.data;if(!d)return null;const key=currentPollutant();const hourly=d.hourly||{},times=hourly.time||[];const target=historyTarget();
  if(view==="current"&&d.current&&d.current.european_aqi!=null){
@@ -242,7 +303,7 @@ function renderAir(){
    if(!count)drawChart(null,"Local AQI predictions not available","Model training requires sufficiently continuous past hourly data. No source forecast is substituted.");
    return;
  }
- for(const s of airSamples){
+ for(const s of selectedAQISamples()){
   const p=pointData(s);count++;
   const raw=p?.values?.european_aqi,reading=raw===null||raw===undefined?NaN:Number(raw);
   const b=band(reading);
@@ -258,13 +319,13 @@ function renderAir(){
  }
  $("map-legend").hidden=false;setMsg("mapped-count",count||"—");setMsg("data-count",dataCount||"—");
  if(!count)setMsg("refresh-note",hasAir?"No model readings for selected time":"Loading modelled AQI…");
- if(selectedFeature?.kind==="air"&&selectedFeature.sample){const p=pointData(selectedFeature.sample);if(p)showSample(selectedFeature.sample,p)}
- else if(airSamples.length)renderAirChart(defaultAirSample());
+ if(selectedFeature?.kind==="air"&&locateSelectedAQISample()){const s=locateSelectedAQISample(),p=pointData(s);if(p)showSample(s,p)}
+ else if(selectedAQISamples().length)renderAirChart(defaultAirSample());
 }
 function selectAQICellAt(latlng){
  if(selected!=="air"||!latlng)return false;
  const near=(a,b)=>Math.abs(a-b)<0.0497;
- const sample=airSamples.find(s=>near(s.lat,latlng.lat)&&near(s.lon,latlng.lng));
+ const sample=selectedAQISamples().find(s=>near(s.lat,latlng.lat)&&near(s.lon,latlng.lng));
  if(view==="forecast"){
   const feature=(predictedAqiGrid?.features||[]).find(f=>{
    const p=f.properties||{};
@@ -314,7 +375,7 @@ map.getContainer().addEventListener("click",event=>{
  if(selectAQICellAt(position)){event.stopPropagation();event.preventDefault()}
 },true);
 function defaultAirSample(){
- return airSamples.reduce((best,s)=>!best||(Math.abs(s.lat-CENTER[0])+Math.abs(s.lon-CENTER[1])<
+ return selectedAQISamples().reduce((best,s)=>!best||(Math.abs(s.lat-CENTER[0])+Math.abs(s.lon-CENTER[1])<
  Math.abs(best.lat-CENTER[0])+Math.abs(best.lon-CENTER[1]))?s:best,null);
 }
 function measuresOf(station){const m=station.measures;const list=Array.isArray(m)?m:m?[m]:[];return list.find(x=>x.parameter==="level"&&x.qualifier==="Stage")||list.find(x=>x.parameter==="level")||null;}
@@ -601,7 +662,7 @@ async function loadAir(){
    fetchedTimes.air=Date.now()/1000;
   }
   airSamples=values;hasAir=true;
-  if(selected==="air"){updateCalendar();render()}
+  if(selected==="air"){updateCalendar();if(view==="historical")loadArchivedAQI();else render()}
   setMsg("refresh-note",airSamples.length+" spatial air-model cells · "+timeText(fetchedTimes.air)+
    ". Point stations and official flood areas use separate layers.");
  }catch(e){hasAir=airSamples.length>0;if(selected==="air"&&!hasAir)render();
