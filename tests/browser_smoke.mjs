@@ -101,6 +101,9 @@ await check('historical_calendar',async()=>{
  if(!earliest||!latest)throw Error('Missing real historical availability bounds');
  await from.fill(latest);await to.fill(latest);
  await page.waitForFunction(()=>document.querySelector('#history-from')?.value===document.querySelector('#history-to')?.value,undefined,{timeout:10000});
+ await page.waitForFunction(date=>document.querySelector('#chart-status')?.textContent?.includes(date),latest,{timeout:15000});
+ const changedChartTitle=await page.locator('#chart-status').innerText();
+ if(!changedChartTitle.includes(latest))throw Error('Chart does not reflect selected calendar day');
  if((await page.locator('#period').isVisible()))throw Error('Preset periods should be hidden when calendar dates are visible');
  await page.locator('#history-reset').click();
  if(await from.inputValue()!==earliest||await to.inputValue()!==latest)throw Error('Show all available dates did not reset range');
