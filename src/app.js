@@ -531,10 +531,18 @@ function drawChart(points,message,footnote){const svg=$("trend-chart");svg.repla
  const left=55,right=700,top=18,bottom=152,dt=Math.max(...times)-Math.min(...times)||1,dy=max-min;
  for(let i=0;i<4;i++){const y=top+(bottom-top)*i/3;svg.appendChild(svgNode("line",{x1:left,x2:right,y1:y,y2:y,stroke:"#e0ebe2"}));
  svg.appendChild(svgNode("text",{x:6,y:y+4,fill:"#728c80","font-size":11},(max-dy*i/3).toFixed(1)))}
- const d=points.map((p,i)=>(i?"L":"M")+(left+(p.time-Math.min(...times))/dt*(right-left)).toFixed(1)+","+(bottom-(p.value-min)/dy*(bottom-top)).toFixed(1)).join(" ");
+ const firstPlotTime=Math.min(...times);
+ const d=points.map((p,i)=>(i?"L":"M")+(left+(p.time-firstPlotTime)/dt*(right-left)).toFixed(1)+","+(bottom-(p.value-min)/dy*(bottom-top)).toFixed(1)).join(" ");
  svg.appendChild(svgNode("path",{d,fill:"none",stroke:"#24866c","stroke-width":2.5,"stroke-linejoin":"round"}));
- svg.appendChild(svgNode("text",{x:left,y:179,fill:"#788e82","font-size":11},timeText(Math.min(...times)/1000)));
- svg.appendChild(svgNode("text",{x:530,y:179,fill:"#788e82","font-size":11},timeText(Math.max(...times)/1000)));
+ const firstTime=Math.min(...times),lastTime=Math.max(...times);
+ const axisLabel=t=>new Date(t).toLocaleDateString("en-GB",{timeZone:"UTC",day:"2-digit",month:"short",year:"numeric"});
+ // Four x-axis dates give visual confirmation that the entire selected range is plotted.
+ for(let i=0;i<=3;i++){
+  const t=firstTime+(lastTime-firstTime)*i/3,x=left+(right-left)*i/3;
+  svg.appendChild(svgNode("line",{x1:x,x2:x,y1:bottom,y2:bottom+4,stroke:"#b9c9bf"}));
+  svg.appendChild(svgNode("text",{x,y:179,fill:"#637e71","font-size":11,
+   "text-anchor":i===0?"start":i===3?"end":"middle"},axisLabel(t)));
+ }
 }
 function renderAirChart(s){
  const hourly=s.data?.hourly;if(!hourly){drawChart(null,"Selected grid history unavailable");return}
@@ -551,8 +559,9 @@ function renderAirChart(s){
    "Available data do not cover this selected calendar range. No values were generated.");
   return;
  }
- drawChart(points.slice(-168),"Historical trend · "+label,
-  "CAMS historical model estimates · "+field+" · "+points.length+" readings within selected dates. No external forecast.");
+ const plotted=view==="historical"?points:points.slice(-168);
+ drawChart(plotted,"Historical trend · "+label,
+  "CAMS historical model estimates · "+field+" · "+plotted.length+" actual historical modelled hours plotted. No interpolation or external forecast.");
 }
 function updateFloods(){const box=$("warnings");box.replaceChildren();const list=floodItems.filter(x=>[1,2,3,4].includes(Number(x.severityLevel))).sort((a,b)=>Number(a.severityLevel)-Number(b.severityLevel));
  const regional=list.filter(x=>/west midlands|birmingham|worcestershire|warwickshire|staffordshire|shropshire|solihull|coventry/i.test([x.description,x.floodArea?.label,x.eaAreaName,x.floodArea?.county].join(" ")));
