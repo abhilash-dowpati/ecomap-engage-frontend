@@ -26,6 +26,8 @@ const airLayer=L.layerGroup().addTo(map),riverLayer=L.layerGroup().addTo(map),fl
 let selected="air",view="forecast",airSamples=[],riverStations=[],floodItems=[],hasAir=false,selectedFeature=null;
 let fetchedTimes={air:null,river:null,flood:null},requestNumber=0;
 let annualBoundary=null;
+let sevenAuthorityBoundaries=null;
+let sevenAuthorityValues=null;
 const annualData={carbon:null,waste:null};
 const annualPaths={carbon:'/api/v1/carbon/emissions',waste:'/api/v1/waste/management'};
 const palette=["#25866b","#7bbf70","#e9c94c","#ed973d","#d84f52","#843f85"];
@@ -65,10 +67,10 @@ function setView(value){
  const previous=$("period").value;$("period").replaceChildren();
  let options;
  if(annual){
-   const dataset=annualData[selected];
-   const series=dataset?.timeSeries||[];
-   const key=selected==="carbon"?"year":"period";
-   options=series.slice().reverse().map(p=>[String(p[key]),String(p[key])]);
+   const spec=sevenAuthorityValues?.[selected];
+   const years=new Set((sevenAuthorityValues?.areas||[]).flatMap(a=>Object.keys(a[selected]||{})));
+   if(spec?.year)years.add(spec.year);
+   options=[...years].sort().reverse().map(y=>[String(y),String(y)]);
    if(!options.length)options=[["latest","Latest published"]];
  }else{
    options=value==="forecast"?[[24,"+24 hours"],[48,"+48 hours"],[72,"+72 hours"]]:value==="historical"?[[24,"Past 24 hours"],[72,"Past 3 days"],[168,"Past 7 days"]]:[[0,"Latest available"]];
@@ -129,46 +131,112 @@ function renderRiver(){legend([["River monitoring station","#2478a5"]],"Environm
  }
  setMsg("mapped-count",count||"—");setMsg("data-count",withMeasures||"—");
 }
+function annualCategories(kind) {
+ if(kind==="waste")return [
+  {max:20,name:"≤20%",color:"#c8483f"},
+  {max:30,name:">20–30%",color:"#eb9642"},
+  {max:40,name:">30–40%",color:"#e4c54b"},
+  {max:50,name:">40–50%",color:"#8cbd78"},
+  {max:Infinity,name:">50%",color:"#238267"}
+ ];
+ return [
+  {max:3,name:"≤3 tCO₂e/person",color:"#26866e"},
+  {max:4,name:">3–4",color:"#a3c981"},
+  {max:5,name:">4–5",color:"#eac94b"},
+  {max:7,name:">5–7",color:"#e99843"},
+  {max:Infinity,name:">7",color:"#c94c45"}
+ ];
+}
+function yearOf(kind){const spec=sevenAuthorityValues?.[kind];return spec?.year || (kind==="carbon"?"2024":"2024/25")}
 function showDataset(kind){
- const title=kind==="carbon"?"Carbon emissions":"Waste management",dataset=annualData[kind];
- const colour=kind==="carbon"?"#537aa4":"#3f9779";
- legend([[kind==="carbon"?"Annual tCO₂e/person":"Household recycling (%)",colour]],"Birmingham local-authority annual record");
+ const title=kind==="carbon"?"Carbon emissions":"Waste management";
+ const spec=sevenAuthorityValues?.[kind];
+ const areas=sevenAuthorityValues?.areas||[];
+ const chosen=$("period").value||yearOf(kind);
+ const cats=annualCategories(kind);
+ legend(cats.map(q=>[q.name,q.color]),kind==="carbon"?"Greenhouse gases · tCO₂e/person":"Household recycling · %");
  $("map-legend").hidden=false;
- if(!dataset||!Array.isArray(dataset.timeSeries)||!dataset.timeSeries.length){
-   info(title,["Official published annual dataset is not available yet.","No estimates or fabricated data are shown.","River stations, official flood warnings and the AQI grid remain available in their own layers."]);
-   setMsg("mapped-count","—");setMsg("data-count","—");
-   drawChart(null,"No official annual records available");
+ const features=sevenAuthorityBoundaries?.features||[];
+ if(!features.length||!areas.length){
+   const reason=!areas.length?"Seven-district official annual records unavailable":"Seven district boundary geometries unavailable";
+   info(title,[reason,"No polygons or invented neighbourhood estimates are shown.","Previously verified Birmingham-wide records are retained in the backend."]);
+   setMsg("mapped-count",features.length?features.length:"—");
+   setMsg("data-count","—");
+   drawChart(null,reason);
    return;
  }
- const series=dataset.timeSeries.filter(x=>Number.isFinite(Number(x.value)));
- if(!series.length){drawChart(null,"No valid annual measurements");return}
- const yearKey=kind==="carbon"?"year":"period";
- const requested=$("period").value;
- const entry=series.find(p=>String(p[yearKey])===requested)||series.at(-1);
- const unit=kind==="carbon"?"tCO₂e per person":"% of household waste recycled, reused or composted";
- const periodLabel=kind==="carbon"?"calendar year":"financial year";
- const metricLabel=kind==="carbon"?"Territorial greenhouse-gas emissions per person":"Household recycling, reuse and composting";
- const infoLines=[metricLabel+": "+Number(entry.value).toFixed(kind==="carbon"?2:1)+" "+unit,
-  "Published period ("+periodLabel+"): "+entry[yearKey],
-  "Geography: Birmingham local authority · E08000025",
-  "Source: "+dataset.source,
-  "Annual published statistics — not live monitoring, and not a location-specific measurement."];
- info(title,infoLines);
- const pts=series.map((p,i)=>({time:Date.UTC(kind==="carbon"?Number(p.year):Number(String(p.period).slice(0,4)),0,1),value:Number(p.value),index:i})).filter(x=>Number.isFinite(x.time)&&Number.isFinite(x.value));
- setMsg("mapped-count","1");setMsg("data-count",String(pts.length));
- let pin;
- if(annualBoundary?.features?.length){
-   pin=L.geoJSON(annualBoundary,{style:{color:colour,weight:2.5,fillColor:colour,fillOpacity:.15}});
-   pin.addTo(featuresLayer);
- }else{
-   pin=L.circleMarker(CENTER,{radius:13,color:"#ffffff",weight:3,fillColor:colour,fillOpacity:.88}).addTo(featuresLayer);
+ let matched=0;
+ const visible=[];
+ const byCode=new Map(areas.map(x=>[x.code,x]));
+ const codeOf=p=>p?.areaCode||p?.LAD25CD;
+ for(const feature of features){
+   const props=feature.properties||{};
+   const code=codeOf(props);
+   const area=byCode.get(code);
+   if(!area)continue;
+   matched++;
+   const name=area.name||props.name||"Unnamed district";
+   const valRaw=area[kind]?.[chosen];
+   const value=valRaw===null||valRaw===undefined?null:Number(valRaw);
+   const usable=value!==null&&Number.isFinite(value);
+   if(usable)visible.push({name,value,code});
+   const matching=usable?cats.find(x=>value<=x.max):null;
+   const color=matching?.color||"#b7c1bb";
+   const unit=kind==="carbon"?"tCO₂e/person/year":"%";
+   const layer=L.geoJSON(feature,{style:{
+      color:"#ffffff",weight:2.1,fillColor:color,fillOpacity:Math.max(0.1,Number($("opacity").value)/100)
+    }}).addTo(featuresLayer);
+   const popup=document.createElement("div");
+   popup.append(el("strong",name),el("p","Area code: "+code),
+    el("p","Reporting period: "+chosen),
+    el("p",usable?"Value: "+value.toFixed(1)+" "+unit:"No verified value for selected year"),
+    el("p","Published annual local-authority statistic — not live or point-level data."));
+   layer.bindPopup(popup);
+   layer.on("click",()=>{
+     info(name,["Area: "+code,"Reporting period: "+chosen,
+       usable?"Recorded value: "+value.toFixed(1)+" "+unit:"No value available",
+       "Source: "+safe(spec?.publisher),"Data are published annually; no interpolated historic values."]);
+     const rawYears=Object.keys(area[kind]||{}).sort();
+     const points=rawYears.map(y=>{
+       const v=Number(area[kind][y]);
+       const date=Date.UTC(Number(y.slice(0,4)),0,1);
+       return{time:date,value:v};
+     }).filter(p=>Number.isFinite(p.value)&&Number.isFinite(p.time)&&inSelectedDates(p.time));
+     drawChart(points,kind==="carbon"?"Historical emissions · "+name:"Historical recycling · "+name,
+       rawYears.length<2?"Only one officially recorded year is available; a temporal trend cannot yet be inferred.":"Official published yearly records · "+unit);
+   });
  }
-
- const card=document.createElement("div");card.append(el("strong","Birmingham-wide annual summary"),el("p",metricLabel+" · "+entry[yearKey]),el("p",Number(entry.value).toFixed(kind==="carbon"?2:1)+" "+unit),el("p","This marker identifies the local authority; it does not represent a monitoring point."));
- pin.bindPopup(card);pin.on("click",()=>info(title,infoLines));
- drawChart(pts,kind==="carbon"?"Annual emissions per capita":"Annual household recycling rate",
-  dataset.source+" · "+unit+" · "+series.length+" published periods. Missing intervals are not imputed.");
- const link=el("a","View official source ↗");link.href=dataset.sourceUrl;link.target="_blank";link.rel="noopener noreferrer";$("feature-details").append(link);
+ setMsg("mapped-count",matched);setMsg("data-count",visible.length);
+ info(title,[
+   "Seven metropolitan districts · "+chosen,
+   visible.length+" of "+matched+" areas have values.",
+   kind==="carbon"?"Measure: territorial greenhouse-gas emissions per person":"Measure: household recycling/reuse/composting rate",
+   "Source: "+safe(spec?.publisher),
+   "Data are annual published records, not live sensors.",
+   "Select a coloured area to inspect its value and available historical trend."
+ ]);
+ const list=$("list-items");
+ list.replaceChildren();const block=el("div",undefined,"feature-list");list.append(block);
+ for(const item of visible.sort((a,b)=>b.value-a.value)){
+   const button=el("button",item.name+" · "+item.value.toFixed(1)+(kind==="carbon"?" tCO₂e/person":"%"));
+   button.onclick=()=>{
+     const found=features.find(f=>codeOf(f.properties)===item.code);
+     if(found){const bounds=L.geoJSON(found).getBounds();if(bounds.isValid())map.fitBounds(bounds,{padding:[30,30],maxZoom:11})}
+     info(item.name,["Value: "+item.value.toFixed(1)+(kind==="carbon"?" tCO₂e/person":"%"),
+       "Period: "+chosen,"Source: "+safe(spec?.publisher)]);
+   };block.append(button);
+ }
+ drawChart(null,visible.length+" districts have published data for "+chosen,
+  "Select any district polygon to inspect its record. No prediction is generated from a single annual observation.");
+ const anchor=el("a","Official published data source ↗");
+ anchor.href=spec?.sourceUrl||"#";anchor.target="_blank";anchor.rel="noopener noreferrer";
+ $("feature-details").append(anchor);
+}
+function inSelectedDates(t){
+ const from=$("history-from")?.value,to=$("history-to")?.value;
+ if(from&&t<Date.parse(from+"T00:00:00Z"))return false;
+ if(to&&t>Date.parse(to+"T23:59:59Z"))return false;
+ return true;
 }
 function render(){airLayer.clearLayers();riverLayer.clearLayers();featuresLayer.clearLayers();
  if(selected==="air")renderAir();else if(selected==="river")renderRiver();else showDataset(selected);
@@ -288,13 +356,23 @@ async function loadAir(){
   setMsg("refresh-note","Modelled AQI grid unavailable: "+e.message)}
 }
 async function loadAnnualBoundary(){
- try{
-  const response=await getJSON(backend(cfg.boundariesPath||"/api/v1/boundaries"),20000);
-  const geo=response.data||response;
-  if(geo.type!=="FeatureCollection"||!Array.isArray(geo.features)||!geo.features.length)throw Error("Missing authority boundary");
-  annualBoundary=geo;
+ try {
+  const result=await getJSON(backend("/api/v1/spatial/seven-authorities"),40000);
+  if(result.type!=="FeatureCollection"||!Array.isArray(result.features)||result.features.length<1)throw Error("Missing official district boundaries");
+  sevenAuthorityBoundaries=result;
   if(selected==="carbon"||selected==="waste")render();
- }catch{annualBoundary=null}
+ }catch(err) {
+  sevenAuthorityBoundaries=null;
+  console.warn("Seven official district polygons unavailable:",err.message);
+ }
+}
+async function loadSevenAnnual(){
+ try{
+  const data=await getJSON(backend("/api/v1/areas/seven-district-statistics"),20000);
+  if(!Array.isArray(data.areas)||data.areas.length!==7)throw Error("Expected seven areas");
+  sevenAuthorityValues=data;
+  if(selected==="carbon"||selected==="waste")setView(view);
+ }catch(err){sevenAuthorityValues=null;console.warn("Seven-authority annual comparisons unavailable:",err.message)}
 }
 async function loadAnnual(kind){
  try{
@@ -309,8 +387,8 @@ async function loadAnnual(kind){
   console.warn("Annual "+kind+" source unavailable:",err.message);
  }
 }
-async function refresh(){const btn=$("refresh");btn.disabled=true;setMsg("refresh-note","Retrieving official and modelled environmental feeds…");
- await Promise.allSettled([loadRiver(),loadFloods(),loadAir(),loadAnnual('carbon'),loadAnnual('waste'),loadAnnualBoundary()]);await loadFloodPolygons();btn.disabled=false}
+async function refresh(){const btn=$("refresh");btn.disabled=true;setMsg("refresh-note","Retrieving official modelled, spatial and published datasets…");
+ await Promise.allSettled([loadRiver(),loadFloods(),loadAir(),loadAnnual('carbon'),loadAnnual('waste'),loadAnnualBoundary(),loadSevenAnnual()]);await loadFloodPolygons();btn.disabled=false}
 $("basemap-select").addEventListener("change",e=>setBase(e.target.value));
 document.querySelectorAll(".layer-card").forEach(b=>b.addEventListener("click",()=>setLayer(b.dataset.layer)));
 $("time-view").addEventListener("change",e=>setView(e.target.value));
@@ -320,6 +398,15 @@ $("opacity").addEventListener("input",render);
 $("reset-map").addEventListener("click",()=>{map.setView(CENTER,9);map.invalidateSize(true)});
 $("list-view").addEventListener("click",()=>{$("list-panel").hidden=!$("list-panel").hidden;if(!$("list-panel").hidden&&selected!=="river"){$("list-items").textContent="Choose River levels to list station records."}});
 $("station-search").addEventListener("input",()=>{if(selected==="river")renderRiver()});
+for(const id of ["history-from","history-to"]){$(id).addEventListener("change",()=>{
+  const start=$("history-from").value,end=$("history-to").value;
+  if(start&&end&&start>end){setMsg("date-range-note","Start date cannot be later than end date.");return}
+  setMsg("date-range-note","Selected range: "+(start||"earliest available")+" to "+(end||"latest available")+
+    ". Unavailable historical values are never estimated.");
+  if(selected==="carbon"||selected==="waste")render();
+  else if(selectedFeature?.kind==="river")fetchRiverAndHistory(selectedFeature.station);
+  else if(selectedFeature?.kind==="air")renderAirChart(selectedFeature.sample);
+})}
 $("refresh").addEventListener("click",refresh);
 $("auto-refresh").addEventListener("change",e=>{clearInterval(window.ecoRefreshTimer);if(e.target.checked)window.ecoRefreshTimer=setInterval(refresh,300000)});
 window.ecoRefreshTimer=setInterval(refresh,300000);
