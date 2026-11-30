@@ -135,13 +135,13 @@ await check('historical_calendar',async()=>{
   console.log("MONTH CHART DIAGNOSTIC",JSON.stringify({
    html:await page.locator('#chart-footnote').innerText(),
    status:await page.locator('#chart-status').innerText(),
-   chart:await page.locator('#trend-chart').innerText(),
+   chart:await page.locator('#trend-chart').textContent(),
    source:await page.locator('#history-date-help').innerText(),
    version:await page.evaluate(async()=>{const t=await (await fetch('/src/app.js',{cache:'no-store'})).text();return {hasCompleteMonthPlot:t.includes('const plotted=view==="historical"?points:points.slice(-168)'),hasAxisLabel:t.includes('axisLabel(t)')}})
   }));throw error;
  });
  const month=await page.locator('#chart-footnote').innerText();
- const chartSVG=await page.locator('#trend-chart').innerText();
+ const chartSVG=await page.locator('#trend-chart').textContent();
  if(!/\b7[0-2][0-9]\b/.test(month))throw Error('Full month has been truncated: '+month);
  if(!chartSVG.includes('01 Nov 2026')||!chartSVG.includes('30 Nov 2026'))throw Error('Chart x axis does not span full November: '+chartSVG);
  await page.locator('#layer-carbon').click();
