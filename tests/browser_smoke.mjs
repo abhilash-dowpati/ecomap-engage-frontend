@@ -112,7 +112,17 @@ await check('historical_calendar',async()=>{
  // Verify actual CAMS Europe archived readings from before the rolling seven-day feed.
  await from.fill('2026-11-10');
  await to.fill('2026-11-12');
- await page.waitForFunction(()=>/Loaded [1-9][0-9]* \/ 63 grids/.test(document.querySelector('#history-date-help')?.textContent||''),undefined,{timeout:100000});
+ await page.waitForFunction(()=>/Loaded [1-9][0-9]* \/ 63 grids/.test(document.querySelector('#history-date-help')?.textContent||''),undefined,{timeout:100000}).catch(async e=>{
+  console.log("ARCHIVE DIAGNOSTIC",JSON.stringify({
+    status:await page.locator('#history-date-help').innerText(),
+    refresh:await page.locator('#refresh-note').innerText(),
+    from:await from.inputValue(),to:await to.inputValue(),
+    backendProbe:await page.evaluate(async()=>{
+      try{const r=await fetch("https://ecomap-engage-backend-production.up.railway.app/api/v1/spatial/aqi-grid/history?start_date=2026-11-10&end_date=2026-11-12");return {status:r.status,body:(await r.text()).slice(0,500)}}
+      catch(err){return String(err)}
+    })
+  }));throw e;
+ });
  await page.waitForFunction(()=>Number(document.querySelector('#data-count')?.textContent)>0,undefined,{timeout:15000});
  const archivedChart=await page.locator('#chart-status').innerText();
  if(!archivedChart.includes('2026-11-10 to 2026-11-12'))throw Error('Archived chart did not reflect November 10–12 range: '+archivedChart);
