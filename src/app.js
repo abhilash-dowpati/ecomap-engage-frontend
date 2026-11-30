@@ -34,7 +34,7 @@ let annualBoundary=null;
 let sevenAuthorityBoundaries=null;
 let sevenAuthorityValues=null;
 let predictedAqiGrid=null, lastPredictionRequest=0, forecastModel="ridge";
-let archivedAQI=null, archivedAQIRange=null, historicalRequest=0;
+let archivedAQI=null, archivedAQIRange=null, historicalRequest=0, historicalDateTimer=null;
 const annualData={carbon:null,waste:null};
 const annualPaths={carbon:'/api/v1/carbon/emissions',waste:'/api/v1/waste/management'};
 const palette=["#25866b","#7bbf70","#e9c94c","#ed973d","#d84f52","#843f85"];
@@ -163,9 +163,9 @@ function onHistoryDateChange(){
  }
  $("history-date-help").textContent="Showing recorded data from "+selectedHistoryPeriod()+". Empty periods are not interpolated.";
  if(selected==="air"){
-  loadArchivedAQI();
+  clearTimeout(historicalDateTimer);
+  historicalDateTimer=setTimeout(()=>loadArchivedAQI(),450);
   return;
-  render();
   if(selectedFeature?.kind==="air"&&selectedFeature.sample){
    const value=pointData(selectedFeature.sample);
    if(value)showSample(selectedFeature.sample,value);
@@ -203,7 +203,7 @@ function setView(value){
  for(const [key,label] of options){const opt=el("option",label);opt.value=key;$("period").append(opt)}
  if([...$("period").options].some(o=>o.value===previous))$("period").value=previous;
  render();if(selected==="air"&&view==="forecast")loadAqiPredictionGrid();
- if(selected==="air"&&view==="historical")loadArchivedAQI();
+ if(selected==="air"&&view==="historical"){clearTimeout(historicalDateTimer);historicalDateTimer=setTimeout(()=>loadArchivedAQI(),450)}
 }
 function pointData(sample){if(view==="forecast")return null;const d=sample.data;if(!d)return null;const key=currentPollutant();const hourly=d.hourly||{},times=hourly.time||[];const target=historyTarget();
  if(view==="current"&&d.current&&d.current.european_aqi!=null){
@@ -662,7 +662,7 @@ async function loadAir(){
    fetchedTimes.air=Date.now()/1000;
   }
   airSamples=values;hasAir=true;
-  if(selected==="air"){updateCalendar();if(view==="historical")loadArchivedAQI();else render()}
+  if(selected==="air"){updateCalendar();if(view==="historical"){clearTimeout(historicalDateTimer);historicalDateTimer=setTimeout(()=>loadArchivedAQI(),450)}else render()}
   setMsg("refresh-note",airSamples.length+" spatial air-model cells · "+timeText(fetchedTimes.air)+
    ". Point stations and official flood areas use separate layers.");
  }catch(e){hasAir=airSamples.length>0;if(selected==="air"&&!hasAir)render();
