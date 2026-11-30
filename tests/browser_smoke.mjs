@@ -15,19 +15,12 @@ await check('load',async()=>{
 await check('aqi_model_forecast',async()=>{
  await page.waitForFunction(()=>document.querySelector('#mapped-count')?.textContent?.trim()==='63',undefined,{timeout:90000});
  await page.waitForFunction(()=>document.querySelector('#chart-status')?.textContent?.includes('prediction'),undefined,{timeout:70000});
- await page.waitForFunction(()=>document.querySelectorAll('.aqi-grid-number').length>=60,undefined,{timeout:20000}).catch(async e=>{
-  console.log('AQI DIAGNOSTIC',JSON.stringify({
-   count:await page.locator('.aqi-grid-number').count(),
-   status:await page.locator('#chart-status').innerText(),
-   note:await page.locator('#refresh-note').innerText(),
-   mode:await page.locator('#time-view').inputValue()
-  }));throw e;
- });
+ const labels=await page.locator('.aqi-grid-label').count();
+ if(labels!==0)throw Error('Numeric labels are permanently visible; expected click-to-inspect map');
  return {mapped:await page.locator('#mapped-count').innerText(),
   chart:await page.locator('#chart-status').innerText(),
   chartPaths:await page.locator('#trend-chart path').count(),
-  visibleGridNumbers:await page.locator('.aqi-grid-number').count(),
-  visibleGridGrades:await page.locator('.aqi-grid-grade').count()};
+  permanentLabels:labels};
 });
 for(const [key,count] of [['river',86],['carbon',7],['waste',7]]){
  await check('layer_'+key,async()=>{
@@ -37,27 +30,22 @@ for(const [key,count] of [['river',86],['carbon',7],['waste',7]]){
  });
 }
 await check('district_area_interaction',async()=>{
- for(const name of ['carbon','waste']){
-  await page.locator('#layer-'+name).click();
-  await page.waitForFunction(()=>document.querySelectorAll('.district-reading').length===7,undefined,{timeout:30000}).catch(async e=>{
-   console.log('DISTRICT DIAGNOSTIC',JSON.stringify({
-    kind:name,
-    mapped:await page.locator('#mapped-count').innerText(),
-    detail:(await page.locator('#feature-details').innerText()).slice(0,1200),
-    count:await page.locator('.district-reading').count(),
-    mapLabels:await page.locator('.district-map-label').count(),
-    year:await page.locator('#period').inputValue()
-   }));throw e;
-  });
-  const readings=await page.locator('.district-reading').allTextContents();
-  if(readings.some(x=>/N\/A/.test(x)))throw Error(name+' has one or more unavailable published district values');
-  await page.locator('.district-reading').first().click();
+ const summary={};
+ for(const kind of ['carbon','waste']){
+  await page.locator('#layer-'+kind).click();
+  await page.waitForFunction(()=>document.querySelector('#mapped-count')?.textContent?.trim()==='7',undefined,{timeout:30000});
+  const labels=await page.locator('.district-map-label').count();
+  if(labels!==0)throw Error('District values should not be permanently printed over map');
+  if(!(await page.locator('#list-panel').isVisible()))await page.locator('#list-view').click();
+  await page.waitForFunction(()=>document.querySelectorAll('#list-items .feature-list button').length===7,undefined,{timeout:15000});
+  const buttons=await page.locator('#list-items .feature-list button').allTextContents();
+  await page.locator('#list-items .feature-list button').first().click();
+  const selection=await page.locator('#feature-details').innerText();
+  if(!selection.includes('Published value'))throw Error('Selecting district failed to reveal value and period');
   const title=await page.locator('#feature-details > strong').innerText();
-  const detail=await page.locator('#feature-details').innerText();
-  if(!detail.includes('Published value'))throw Error('No selected district value');
-  report.results['district_'+name]={total:readings.length,selected:title,readings};
+  summary[kind]={districtCount:buttons.length,selected:title,details:selection.slice(0,220)};
  }
- return {districts:7,clicks:'carbon and waste map controls verified'};
+ return summary;
 });
 await check('flood_warning_panel',async()=>{
  const text=await page.locator('#flood-status').innerText();
