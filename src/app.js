@@ -22,7 +22,7 @@ setBase("topo");
 map.createPane("air");map.getPane("air").style.zIndex=330;map.getPane("air").style.pointerEvents="auto";
 map.createPane("flood");map.getPane("flood").style.zIndex=410;
 map.createPane("river");map.getPane("river").style.zIndex=450;
-const airLayer=L.layerGroup().addTo(map),riverLayer=L.layerGroup(),floodLayer=L.layerGroup().addTo(map),featuresLayer=L.layerGroup();
+const airLayer=L.layerGroup().addTo(map),riverLayer=L.layerGroup().addTo(map),floodLayer=L.layerGroup().addTo(map),featuresLayer=L.layerGroup();
 let selected="air",view="forecast",airSamples=[],riverStations=[],floodItems=[],hasAir=false,selectedFeature=null;
 let fetchedTimes={air:null,river:null,flood:null},requestNumber=0;
 const palette=["#25866b","#7bbf70","#e9c94c","#ed973d","#d84f52","#843f85"];
