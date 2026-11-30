@@ -458,6 +458,7 @@ function annualCategories(kind) {
   {max:Infinity,name:">7",color:"#c94c45"}
  ];
 }
+let annualMLCache=null;
 async function loadAnnualMLForecast(){
  const kind=selected;
  if(!["carbon","waste"].includes(kind)||view!=="forecast")return;
@@ -465,6 +466,8 @@ async function loadAnnualMLForecast(){
  try{
   const response=await getJSON(backend("/api/v1/predictions/annual/"+kind+"?years_ahead="+period+"&method=ridge"),30000);
   if(selected!==kind||view!=="forecast")return;
+  annualMLCache={kind,period,response};
+  render();
   const available=response.districts.filter(x=>x.available).length;
   const notes=response.districts.map(d=>d.name+": "+(d.available?
    d.forecasts.map(x=>x.year+" = "+x.value).join(", "):
@@ -512,15 +515,16 @@ function showDataset(kind){
  for(const feature of features){
   const code=feature.properties?.areaCode||feature.properties?.LAD25CD;
   const area=byCode.get(code);if(!area)continue;
-  const raw=area[kind]?.[period],value=raw===null||raw===undefined?NaN:Number(raw);
+  const forecast=view==="forecast"&&annualMLCache?.kind===kind&&annualMLCache?.period===Number($("period").value)?annualMLCache.response.districts.find(d=>d.areaCode===code):null;
+  const raw=view==="forecast"?(forecast?.available?forecast.forecasts.at(-1)?.value:null):area[kind]?.[period],value=raw===null||raw===undefined?NaN:Number(raw);
   const valid=Number.isFinite(value)&&value>=0&&(kind!=="waste"||value<=100);
   const color=valid?(cats.find(q=>value<=q.max)?.color||"#b7c1bb"):"#b7c1bb";
-  prepared.push({code,area,feature,name:area.name||feature.properties?.name||code,value,valid,color});
+  prepared.push({code,area,feature,forecast,name:area.name||feature.properties?.name||code,value,valid,color});
  }
  function selectArea(row,zoom=false){
   const areaName=row.name;
   const lines=["District: "+row.code,"Period: "+period,
-   row.valid?"Published value: "+row.value.toFixed(1)+" "+unit:"No verified record for this period",
+   row.valid?(view==="forecast"?"Experimental forecast: ":"Published value: ")+row.value.toFixed(1)+" "+unit:(view==="forecast"?row.forecast?.reason||"Prediction pending or unavailable":"No verified record for this period"),
    "Publisher: "+safe(spec?.publisher),
    "Annual reporting period; not a live sensor reading."];
   info(areaName,lines);
@@ -530,7 +534,10 @@ function showDataset(kind){
   const annual=Object.entries(row.area[kind]||{}).map(([yr,val])=>({
    time:Date.UTC(Number(String(yr).slice(0,4)),0,1),value:Number(val)
   })).filter(p=>Number.isFinite(p.time)&&Number.isFinite(p.value)).sort((a,b)=>a.time-b.time);
-  drawChart(annual,annual.length>=2?"Published annual trend · "+areaName:"Annual record · "+areaName,
+  if(view==="forecast"&&row.forecast?.available){
+   const future=row.forecast.forecasts.map(p=>({time:Date.UTC(p.year,0,1),value:p.value}));
+   drawChart([...annual,...future],"Experimental annual forecast · "+areaName,"Historical records followed by ML projections for "+future.length+" year(s); not official statistics.");
+  }else drawChart(annual,annual.length>=2?"Published annual trend · "+areaName:"Annual record · "+areaName,
    annual.length>=2?"Annual records, "+unit+". No missing-year interpolation.":"A trend requires two or more published years. No forecast is inferred from a single reading.");
   if(zoom){const bounds=L.geoJSON(row.feature).getBounds();if(bounds.isValid())map.fitBounds(bounds,{padding:[32,32],maxZoom:11})}
  }
@@ -539,7 +546,7 @@ function showDataset(kind){
    fillOpacity:Math.max(.15,Number($("opacity").value)/100)}}).addTo(featuresLayer);
   const valueText=row.valid?row.value.toFixed(1)+(kind==="waste"?"%":" tCO₂e/person"):"N/A";
   const popup=el("div");
-  popup.append(el("strong",row.name),el("p","Published "+period),
+  popup.append(el("strong",row.name),el("p",view==="forecast"?"Experimental forecast":("Published "+period)),
     el("p","Reading: "+valueText),el("p","Click to inspect the district trend and source."));
   geo.bindPopup(popup);
   geo.on("click",()=>selectArea(row,false));
