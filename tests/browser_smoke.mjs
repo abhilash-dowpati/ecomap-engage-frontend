@@ -29,6 +29,20 @@ for(const [key,count] of [['river',86],['carbon',7],['waste',7]]){
   return {mapped:await page.locator('#mapped-count').innerText(),hasLegend:await page.locator('#map-legend').isVisible()};
  });
 }
+await check('district_area_interaction',async()=>{
+ for(const name of ['carbon','waste']){
+  await page.locator('#layer-'+name).click();
+  await page.waitForFunction(()=>document.querySelectorAll('.district-reading').length===7,undefined,{timeout:30000});
+  const readings=await page.locator('.district-reading').allTextContents();
+  if(readings.some(x=>/N\/A/.test(x)))throw Error(name+' has one or more unavailable published district values');
+  await page.locator('.district-reading').first().click();
+  const title=await page.locator('#feature-details > strong').innerText();
+  const detail=await page.locator('#feature-details').innerText();
+  if(!detail.includes('Published value'))throw Error('No selected district value');
+  report.results['district_'+name]={total:readings.length,selected:title,readings};
+ }
+ return {districts:7,clicks:'carbon and waste map controls verified'};
+});
 await check('flood_warning_panel',async()=>{
  const text=await page.locator('#flood-status').innerText();
  if(/loading/i.test(text))throw Error('Feed still loading');
