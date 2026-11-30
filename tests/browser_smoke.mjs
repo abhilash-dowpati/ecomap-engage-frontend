@@ -127,6 +127,15 @@ await check('historical_calendar',async()=>{
  const archivedChart=await page.locator('#chart-status').innerText();
  if(!archivedChart.includes('2026-11-10 to 2026-11-12'))throw Error('Archived chart did not reflect November 10–12 range: '+archivedChart);
  const archiveValid=await page.locator('#data-count').innerText();
+ // Regression: a full November month must draw the entire date span, not only the final 168 hours.
+ await from.fill('2026-11-01');
+ await to.fill('2026-11-30');
+ await page.waitForFunction(()=>document.querySelector('#history-date-help')?.textContent?.includes('Loaded 63 / 63 grids with archived AQI values for 2026-11-01 to 2026-11-30'),undefined,{timeout:110000});
+ await page.waitForFunction(()=>document.querySelector('#chart-footnote')?.textContent?.includes('hours plotted'),undefined,{timeout:20000});
+ const month=await page.locator('#chart-footnote').innerText();
+ const chartSVG=await page.locator('#trend-chart').innerText();
+ if(!/\b7[0-2][0-9]\b/.test(month))throw Error('Full month has been truncated: '+month);
+ if(!chartSVG.includes('01 Nov 2026')||!chartSVG.includes('30 Nov 2026'))throw Error('Chart x axis does not span full November: '+chartSVG);
  await page.locator('#layer-carbon').click();
  if(await page.locator('#historical-date-controls').isVisible())throw Error('Annual data should use reporting-year selector, not calendar');
  return {calendarVisible:true,availableFrom:earliest,availableTo:latest,resetWorks:true,archiveDates:"2026-11-10 to 2026-11-12",archiveGridCount:archiveValid};
