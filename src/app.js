@@ -1,710 +1,192 @@
-// Create a separate layer for river stations.
-const riverStations = L.layerGroup().addTo(map);
-
-// Display loading progress above the map.
-const statusMessage = document.createElement("p");
-statusMessage.style.cssText =
-  "padding: 10px 20px; margin: 0; background: #eef5ee;";
-statusMessage.setAttribute("role", "status");
-
-document.querySelector("header").after(statusMessage);
-
-async function loadRiverStations() {
-  statusMessage.textContent = "Loading river stations...";
-
-  const url =
-    "https://environment.data.gov.uk/flood-monitoring/id/stations" +
-    "?parameter=level&lat=52.4862&long=-1.8904" +
-    "&dist=30&_limit=500";
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 20000);
-
-  try {
-    const response = await fetch(url, {
-      signal: controller.signal
-    });
-
-    if (!response.ok) {
-      throw new Error("Source returned HTTP " + response.status);
-    }
-
-    const data = await response.json();
-
-    if (!Array.isArray(data.items)) {
-      throw new Error("Unexpected source data format");
-    }
-
-    riverStations.clearLayers();
-    const locations = [];
-
-    for (const station of data.items) {
-      // Skip records without valid geographic coordinates.
-      if (
-        !Number.isFinite(station.lat) ||
-        !Number.isFinite(station.long)
-      ) {
-        continue;
-      }
-
-      const popup = document.createElement("div");
-
-      const title = document.createElement("strong");
-      title.textContent = Array.isArray(station.label)
-        ? station.label.join(", ")
-        : station.label || "Unnamed station";
-
-      const river = document.createElement("p");
-      river.textContent =
-        "River: " + (station.riverName || "Not supplied");
-
-      const reference = document.createElement("p");
-      reference.textContent =
-        "Station reference: " +
-        (station.stationReference || "Not supplied");
-
-      const note = document.createElement("p");
-note.textContent = "Click this station to load its latest reading.";
-
-let readingLoaded = false;
-
-// A station may have several measurement types.
-const measures = Array.isArray(station.measures)
-  ? station.measures
-  : station.measures
-    ? [station.measures]
-    : [];
-
-// Prefer the stage-level measurement.
-const measure =
-  measures.find(item =>
-    item.parameter === "level" && item.qualifier === "Stage"
-  ) ||
-  measures.find(item => item.parameter === "level");
-
-// Load a reading when this station's pop-up opens.
-async function showLatestReading() {
-  if (readingLoaded) return;
-
-  if (!measure || !measure["@id"]) {
-    note.textContent = "No water-level measurement is available.";
-    return;
-  }
-
-  note.textContent = "Loading latest available reading...";
-
-  const readingController = new AbortController();
-  const readingTimeout = setTimeout(
-    () => readingController.abort(),
-    20000
-  );
-
-  try {
-    const measureUrl = new URL(measure["@id"]);
-
-    // Accept only the expected official source.
-    if (measureUrl.hostname !== "environment.data.gov.uk") {
-      throw new Error("Unexpected measurement source");
-    }
-
-    measureUrl.protocol = "https:";
-    measureUrl.pathname += "/readings";
-    measureUrl.search = "?latest";
-
-    const response = await fetch(measureUrl, {
-      signal: readingController.signal
-    });
-
-    if (!response.ok) {
-      throw new Error("Source returned HTTP " + response.status);
-    }
-
-    const result = await response.json();
-    const reading = Array.isArray(result.items)
-      ? result.items[0]
-      : null;
-
-    if (!reading || !Number.isFinite(reading.value)) {
-      note.textContent = "No valid reading was returned.";
-      return;
-    }
-
-    const time = new Date(reading.dateTime);
-    const timeText = Number.isNaN(time.getTime())
-      ? "Time unavailable"
-      : time.toLocaleString("en-GB", {
-          timeZone: "Europe/London"
-        }) + " UK time";
-
-    note.style.whiteSpace = "pre-line";
-    note.textContent =
-      "Latest available level: " +
-      reading.value + " " + (measure.unitName || "(unit unavailable)") +
-      "\nObserved: " + timeText +
-      "\nMeasurement: " + (measure.qualifier || "Not supplied") +
-      "\nSource: Environment Agency" +
-      "\nThis reading alone does not indicate flood risk.";
-
-    readingLoaded = true;
-  } catch (error) {
-    note.textContent =
-      "Reading unavailable. " +
-      (error.name === "AbortError"
-        ? "The request timed out."
-        : error.message);
-  } finally {
-    clearTimeout(readingTimeout);
-  }
-}
-
-      popup.append(title, river, reference, note);
-
-      L.circleMarker([station.lat, station.long], {
-        radius: 7,
-        color: "#ffffff",
-        weight: 2,
-        fillColor: "#2478a5",
-        fillOpacity: 0.9
-      })
-        .addTo(riverStations)
-        .bindPopup(popup)
-.on("popupopen", showLatestReading);
-
-      locations.push([station.lat, station.long]);
-    }
-
-    if (locations.length > 0) {
-      map.fitBounds(locations, {
-        padding: [30, 30],
-        maxZoom: 12
-      });
-    }
-
-    statusMessage.textContent =
-      locations.length +
-      " river stations loaded from the Environment Agency.";
-
-    map.invalidateSize();
-  } catch (error) {
-    statusMessage.textContent =
-      "Could not load river stations. " +
-      (error.name === "AbortError"
-        ? "The request timed out."
-        : error.message);
-
-    console.error(error);
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
-loadRiverStations();
-// FLOOD WARNINGS — separate from river-level measurements.
-const floodWarnings = L.layerGroup().addTo(map);
-
-// Activate the existing flood-warning control.
-const floodLabel = [...document.querySelectorAll("label.layer")]
-  .find(label =>
-    label.querySelector("strong")?.textContent.trim() ===
-    "Flood warnings"
-  );
-
-const floodToggle = floodLabel.querySelector("input");
-const floodStatus = floodLabel.querySelector("small");
-
-floodLabel.classList.remove("pending");
-floodToggle.disabled = false;
-floodToggle.checked = true;
-floodStatus.setAttribute("role", "status");
-
-floodToggle.addEventListener("change", () => {
-  if (floodToggle.checked) {
-    floodWarnings.addTo(map);
-  } else {
-    map.removeLayer(floodWarnings);
-  }
-});
-
-// Colours represent the official warning severity,
-// not a risk estimate calculated by EcoMap.
-const floodColours = {
-  1: "#8b1538",
-  2: "#dc2626",
-  3: "#d97706"
+/* EcoMap Engage environmental observatory — source-labelled interactive map. */
+(() => {
+"use strict";
+const cfg=window.ECOMAP_CONFIG||{};
+const $=id=>document.getElementById(id);
+const CENTER=[52.4862,-1.8904], EA="https://environment.data.gov.uk/flood-monitoring", AQ="https://air-quality-api.open-meteo.com/v1/air-quality";
+const map=L.map("map",{preferCanvas:true,zoomControl:true}).setView(CENTER,9);
+const tileSources={
+ topo:["https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}","Tiles © Esri and contributors"],
+ osm:["https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png","© OpenStreetMap contributors"],
+ light:["https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png","© OpenStreetMap contributors · © CARTO"]
 };
-
-const floodNames = {
-  1: "Severe flood warning",
-  2: "Flood warning",
-  3: "Flood alert"
+let currentTiles=null,tileErrors=0;
+function setBase(name){if(currentTiles)map.removeLayer(currentTiles);tileErrors=0;$("map-error").hidden=true;
+ const [url,attr]=tileSources[name]||tileSources.topo;
+ currentTiles=L.tileLayer(url,{attribution:attr,maxZoom:18,updateWhenIdle:true,keepBuffer:3}).addTo(map);
+ currentTiles.on("tileerror",()=>{tileErrors++;if(tileErrors>5)$("map-error").hidden=false;});
+ currentTiles.on("load",()=>{$("map-error").hidden=true;});
+ setTimeout(()=>map.invalidateSize(true),150);
+}
+setBase("topo");
+map.createPane("air");map.getPane("air").style.zIndex=330;map.getPane("air").style.pointerEvents="auto";
+map.createPane("flood");map.getPane("flood").style.zIndex=410;
+map.createPane("river");map.getPane("river").style.zIndex=450;
+const airLayer=L.layerGroup().addTo(map),riverLayer=L.layerGroup(),floodLayer=L.layerGroup().addTo(map),featuresLayer=L.layerGroup();
+let selected="air",view="forecast",airSamples=[],riverStations=[],floodItems=[],hasAir=false,selectedFeature=null;
+let fetchedTimes={air:null,river:null,flood:null},requestNumber=0;
+const palette=["#25866b","#7bbf70","#e9c94c","#ed973d","#d84f52","#843f85"];
+const categories=["Good","Fair","Moderate","Poor","Very poor","Extremely poor"];
+const breaks=[20,40,60,80,100];
+const band=v=>{const n=Number(v);if(!Number.isFinite(n)||n<0)return -1;const i=breaks.findIndex(t=>n<=t);return i<0?5:i};
+const safe=(v,f="Unavailable")=>v===undefined||v===null||v===""?f:String(v);
+function timeText(v){if(v===undefined||v===null||v==="")return "Unavailable";let d;
+ if(typeof v==="number")d=new Date(v*1000);else if(typeof v==="string"&&!v.includes("Z")&&!/[+-]\d\d:\d\d$/.test(v)&&v.includes("T"))d=new Date(v+"Z");else d=new Date(v);
+ return isNaN(d.getTime())?String(v):d.toLocaleString("en-GB",{timeZone:"Europe/London",dateStyle:"medium",timeStyle:"short"})+" UK";
+}
+function setMsg(id,message){$(id).textContent=message;}
+function el(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);if(cls)e.className=cls;return e}
+function appendDetail(parent,title,value){parent.append(el("p",title+": "+safe(value)));}
+async function getJSON(url,timeoutMs=30000){const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),timeoutMs);try{
+const r=await fetch(url,{signal:controller.signal,headers:{Accept:"application/json"}});if(!r.ok)throw Error("HTTP "+r.status);return await r.json();}finally{clearTimeout(timeout)}}
+const backend=p=>(cfg.apiBaseUrl||"https://ecomap-engage-backend-production.up.railway.app").replace(/\/$/,"")+p;
+const pageStrings={
+air:["ENVIRONMENT / AIR QUALITY","See the air around you.","CAMS · historical & 72-hour forecast"],
+river:["ENVIRONMENT / RIVER MONITORING","Explore your local rivers.","Environment Agency · available monitoring stations"],
+carbon:["ENVIRONMENT / CARBON EMISSIONS","Understand local carbon emissions.","DESNZ · annual greenhouse gas emissions"],
+waste:["ENVIRONMENT / WASTE MANAGEMENT","Explore waste and recycling.","Defra · annual household recycling statistics"]
 };
-
-// Add the flood legend beneath the existing river legend.
-const floodLegend = document.createElement("section");
-floodLegend.className = "panel";
-
-const floodHeading = document.createElement("h2");
-floodHeading.className = "section-title";
-floodHeading.textContent = "Flood-warning colours";
-floodLegend.append(floodHeading);
-
-for (const level of [1, 2, 3]) {
-  const row = document.createElement("p");
-  row.className = "legend-row";
-
-  const swatch = document.createElement("span");
-  swatch.className = "dot";
-  swatch.style.background = floodColours[level];
-  swatch.setAttribute("aria-hidden", "true");
-
-  const text = document.createElement("span");
-  text.textContent = floodNames[level];
-
-  row.append(swatch, text);
-  floodLegend.append(row);
+function currentPollutant(){return $("pollutant").value}
+function setLayer(name){selected=name;document.querySelectorAll(".layer-card").forEach(e=>{e.classList.toggle("active",e.dataset.layer===name);e.setAttribute("aria-pressed",String(e.dataset.layer===name))});
+ const t=pageStrings[name];setMsg("layer-kicker",t[0]);setMsg("layer-heading",t[1]);setMsg("layer-subtitle",t[2]);$("pollutant").disabled=name!=="air";
+ airLayer.clearLayers();riverLayer.clearLayers();featuresLayer.clearLayers();render();
 }
-
-document.querySelector("aside").append(floodLegend);
-
-// Timeout and HTTP checks for each request.
-async function fetchFloodJSON(url) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20000);
-
-  try {
-    const response = await fetch(url, {
-      signal: controller.signal
-    });
-
-    if (!response.ok) {
-      throw new Error("HTTP " + response.status);
-    }
-
-    return await response.json();
-  } finally {
-    clearTimeout(timer);
-  }
+function setView(value){view=value;setMsg("time-label",value==="forecast"?"Forecast":value==="historical"?"Historical":"Live");$("period-label").textContent=value==="forecast"?"Forecast horizon":value==="historical"?"Historical period":"Latest reading";
+ $("period").replaceChildren();
+ const periods=value==="forecast"?[[24,"+24 hours"],[48,"+48 hours"],[72,"+72 hours"]]:value==="historical"?[[24,"Past 24 hours"],[72,"Past 3 days"],[168,"Past 7 days"]]:[[0,"Latest available"]];
+ for(const [hours,title] of periods){const opt=el("option",title);opt.value=hours;$("period").append(opt)}
+ render();
 }
-
-async function loadFloodWarnings() {
-  floodStatus.textContent = "Loading warnings within 30 km...";
-
-  try {
-    const result = await fetchFloodJSON(
-      "https://environment.data.gov.uk/flood-monitoring/id/floods" +
-      "?lat=52.4862&long=-1.8904&dist=30&_limit=500"
-    );
-
-    if (!Array.isArray(result.items)) {
-      throw new Error("Unexpected warning data format");
-    }
-
-    // Level 4 means a warning is no longer in force.
-    const active = result.items.filter(item =>
-      [1, 2, 3].includes(Number(item.severityLevel))
-    );
-
-    floodWarnings.clearLayers();
-
-    const checkedAt = new Date().toLocaleString("en-GB", {
-      timeZone: "Europe/London"
-    });
-
-    if (active.length === 0) {
-      floodStatus.textContent =
-        "No active warnings returned for this search. " +
-        "Checked: " + checkedAt + " UK time. " +
-        "This does not establish that there is no flood risk.";
-      return;
-    }
-
-    let mapped = 0;
-    let failed = 0;
-
-    for (const warning of active) {
-      try {
-        const areaID =
-          warning.floodAreaID ||
-          warning.floodArea?.notation;
-
-        if (!areaID) {
-          throw new Error("Missing flood-area identifier");
-        }
-
-        const geometry = await fetchFloodJSON(
-          "https://environment.data.gov.uk/flood-monitoring/" +
-          "id/floodAreas/" +
-          encodeURIComponent(areaID) +
-          "/polygon"
-        );
-
-        if (!geometry || ![
-          "FeatureCollection", "Feature",
-          "Polygon", "MultiPolygon", "GeometryCollection"
-        ].includes(geometry.type)) {
-          throw new Error("Unexpected area geometry");
-        }
-
-        const popup = document.createElement("div");
-
-        const title = document.createElement("strong");
-        title.textContent =
-          warning.description || "Flood-warning area";
-
-        function addDetail(label, value) {
-          const line = document.createElement("p");
-          line.textContent = label + ": " + value;
-          popup.append(line);
-        }
-
-        popup.append(title);
-
-        const level = Number(warning.severityLevel);
-
-        addDetail("Status", floodNames[level]);
-        addDetail(
-          "River / sea",
-          warning.floodArea?.riverOrSea || "Not supplied"
-        );
-
-        const changed = new Date(warning.timeMessageChanged);
-        addDetail(
-          "Message updated",
-          Number.isNaN(changed.getTime())
-            ? "Not supplied"
-            : changed.toLocaleString("en-GB", {
-                timeZone: "Europe/London"
-              }) + " UK time"
-        );
-
-        if (warning.message) {
-          addDetail("Agency message", warning.message);
-        }
-
-        addDetail("Source", "Environment Agency");
-        addDetail("Fetched", checkedAt + " UK time");
-
-        const officialLink = document.createElement("a");
-        officialLink.href =
-          "https://check-for-flooding.service.gov.uk/";
-        officialLink.target = "_blank";
-        officialLink.rel = "noopener noreferrer";
-        officialLink.textContent = "Check official flood information";
-        popup.append(officialLink);
-
-        L.geoJSON(geometry, {
-          style: {
-            color: floodColours[level],
-            fillColor: floodColours[level],
-            weight: 2,
-            fillOpacity: 0.25
-          }
-        })
-          .bindPopup(popup)
-          .addTo(floodWarnings);
-
-        mapped++;
-      } catch (error) {
-        failed++;
-        console.error("Flood-area loading failed:", error);
-      }
-    }
-
-    floodStatus.textContent =
-      active.length + " active warnings returned; " +
-      mapped + " areas mapped. " +
-      (failed ? failed + " boundaries unavailable. " : "") +
-      "Checked: " + checkedAt + " UK time.";
-
-  } catch (error) {
-    floodStatus.textContent =
-      "Flood warnings unavailable. " +
-      (error.name === "AbortError"
-        ? "Request timed out."
-        : error.message);
-
-    console.error(error);
-  }
+function pointData(sample){const d=sample.data;if(!d)return null;const key=currentPollutant();const hourly=d.hourly||{},times=hourly.time||[];const target=Date.now()+ (view==="forecast"?Number($("period").value)*3600000:view==="historical"?-Number($("period").value)*3600000:0);
+ if(view==="current"&&d.current&&d.current.european_aqi!=null)return{values:d.current,time:d.current.time,forecast:false};
+ let best=-1,bestDiff=Infinity;
+ for(let i=0;i<times.length;i++){const diff=Math.abs((Number(times[i])*1000)-target);if(diff<bestDiff){bestDiff=diff;best=i}}
+ if(best<0 || bestDiff>4*3600000)return null;
+ const values={};for(const k of ["european_aqi","pm2_5","pm10","nitrogen_dioxide","ozone"])values[k]=hourly[k]?.[best]??null;
+ return{values,time:Number(times[best]),forecast:view==="forecast",nearestHours:bestDiff/3600000};
 }
-
-loadFloodWarnings();
-// AIR QUALITY — modelled concentrations, not station observations.
-const airLayer = L.layerGroup().addTo(map);
-
-map.createPane("airPane");
-map.getPane("airPane").style.zIndex = 350;
-
-const airLabel = [...document.querySelectorAll("label.layer")]
-  .find(label =>
-    label.querySelector("strong")?.textContent.trim() === "Air quality"
-  );
-
-const airToggle = airLabel.querySelector("input");
-const airStatus = airLabel.querySelector("small");
-const pollutantSelect = document.getElementById("pollutant");
-
-airLabel.classList.remove("pending");
-airToggle.disabled = false;
-airToggle.checked = true;
-airStatus.setAttribute("role", "status");
-
-pollutantSelect.disabled = false;
-document.querySelector('label[for="pollutant"]').textContent =
-  "Select a modelled pollutant";
-
-airToggle.addEventListener("change", () => {
-  if (airToggle.checked) airLayer.addTo(map);
-  else map.removeLayer(airLayer);
-});
-
-// Hourly concentration bands documented by Open-Meteo.
-// These are European bands, not the UK DAQI.
-const airParameters = {
-  pm25: {
-    variable: "pm2_5",
-    name: "PM₂.₅",
-    limits: [5, 15, 50, 90, 140]
-  },
-  pm10: {
-    variable: "pm10",
-    name: "PM₁₀",
-    limits: [15, 45, 120, 195, 270]
-  },
-  no2: {
-    variable: "nitrogen_dioxide",
-    name: "NO₂",
-    limits: [10, 25, 60, 100, 150]
-  },
-  o3: {
-    variable: "ozone",
-    name: "O₃",
-    limits: [60, 100, 120, 160, 180]
-  }
-};
-
-const airColours = [
-  "#50b8a6", "#91c95b", "#e6ca39",
-  "#ed8936", "#da414b", "#853b85"
-];
-
-const airBandNames = [
-  "Good", "Fair", "Moderate",
-  "Poor", "Very poor", "Extremely poor"
-];
-
-const airLegend = document.createElement("section");
-airLegend.className = "panel";
-document.querySelector("aside").append(airLegend);
-
-let airSamples = [];
-let airFetchedAt = "";
-
-function airBand(value, limits) {
-  const index = limits.findIndex(limit => value <= limit);
-  return index === -1 ? 5 : index;
+function legend(rows,title){const parent=$("legend-items");parent.replaceChildren();$("map-legend").querySelector("strong").textContent=title;for(const [name,color] of rows){const line=el("div",undefined,"legend-row");const s=el("span",undefined,"swatch");s.style.background=color;line.append(s,el("span",name));parent.append(line)}}
+function AQILegend(){legend([["0–20 Good",palette[0]],[">20–40 Fair",palette[1]],[">40–60 Moderate",palette[2]],[">60–80 Poor",palette[3]],[">80–100 Very poor",palette[4]],[">100 Extremely poor",palette[5]]],"European AQI · model grid")}
+function info(title,lines){const parent=$("feature-details");parent.replaceChildren();parent.append(el("strong",title));for(const line of lines)parent.append(el("p",line))}
+function showSample(s,p){selectedFeature={kind:"air",sample:s,point:p};const a=Number(p.values.european_aqi);const b=band(a);const v=p.values[currentPollutant()];let pollutant={"pm2_5":"PM₂.₅","pm10":"PM₁₀","nitrogen_dioxide":"NO₂","ozone":"O₃","european_aqi":"European AQI"}[currentPollutant()];
+ info("Air-quality model location",["Overall AQI: "+safe(a)+" · "+(b<0?"Unknown":categories[b]),pollutant+": "+safe(v)+(currentPollutant()==="european_aqi"?"":" µg/m³"),"Model time: "+timeText(p.time),"Coordinates: "+s.lat.toFixed(3)+", "+s.lon.toFixed(3),"Source: Open-Meteo / CAMS Europe","Model estimate, not a street-level sensor"]);renderAirChart(s);
 }
-
-function drawAirQuality() {
-  airLayer.clearLayers();
-  airLegend.replaceChildren();
-
-  const parameter = airParameters[pollutantSelect.value];
-
-  const heading = document.createElement("h2");
-  heading.className = "section-title";
-  heading.textContent = "Overall European AQI";
-const aqiLimits = [20, 40, 60, 80, 100];
-  airLegend.append(heading);
-
-  airColours.forEach((colour, index) => {
-    const row = document.createElement("p");
-    row.className = "legend-row";
-
-    const swatch = document.createElement("span");
-    swatch.className = "dot";
-    swatch.style.background = colour;
-    swatch.setAttribute("aria-hidden", "true");
-
-    const text = document.createElement("span");
-    const lower = index === 0 ? 0 : aqiLimits[index - 1];
-const upper = aqiLimits[index];
-
-    text.textContent =
-      airBandNames[index] + ": " +
-      (index === 0
-        ? "0–" + upper
-        : upper !== undefined
-          ? ">" + lower + "–" + upper
-          : ">" + lower);
-
-    row.append(swatch, text);
-    airLegend.append(row);
-  });
-
-  const explanation = document.createElement("p");
-  explanation.className = "note";
-  explanation.textContent =
-  "Colours show overall European AQI, a unitless index. " +
-  "The pollutant selector changes the concentration shown " +
-  "in pop-ups; map colours remain based on overall AQI. " +
-  "Shading represents regional model estimates, not sensors. " +
-  "Display tiles are not official model-cell boundaries.";
-  airLegend.append(explanation);
-
-  let available = 0;
-
-  for (const sample of airSamples) {
-    const value = sample.data.current?.[parameter.variable];
-const aqi = sample.data.current?.european_aqi;
-
-if (
-  !Number.isFinite(value) || value < 0 ||
-  !Number.isFinite(aqi) || aqi < 0
-) continue;
-
-available++;
-const band = airBand(aqi, [20, 40, 60, 80, 100]);
-
-    const popup = document.createElement("div");
-
-    const title = document.createElement("strong");
-    title.textContent =
-      parameter.name + ": " + value.toFixed(1) + " µg/m³";
-    popup.append(title);
-
-    function detail(text) {
-      const line = document.createElement("p");
-      line.textContent = text;
-      popup.append(line);
-    }
-
-    detail("Overall European AQI: " + aqi.toFixed(0));
-detail("AQI category: " + airBandNames[band]);
-detail("Map colour represents overall AQI.");
-    detail("Data type: CAMS European model estimate");
-
-    const timestamp = sample.data.current?.time;
-    detail(
-      "Model valid time: " +
-      (Number.isFinite(timestamp)
-        ? new Date(timestamp * 1000).toLocaleString("en-GB", {
-            timeZone: "Europe/London"
-          }) + " UK time"
-        : "Unavailable")
-    );
-
-    detail("Fetched: " + airFetchedAt + " UK time");
-    detail("Sample location: " +
-      sample.lat.toFixed(4) + ", " + sample.lon.toFixed(4));
-    detail(
-      "Display tile represents a sampled regional estimate, " +
-      "not measured conditions throughout this square."
-    );
-
-    const source = document.createElement("a");
-    source.href = "https://open-meteo.com/en/docs/air-quality-api";
-    source.target = "_blank";
-    source.rel = "noopener noreferrer";
-    source.textContent = "Source: CAMS via Open-Meteo";
-    popup.append(source);
-
-    L.rectangle(
-      [
-        [sample.lat - 0.05, sample.lon - 0.05],
-        [sample.lat + 0.05, sample.lon + 0.05]
-      ],
-      {
-       pane: "airPane",
-stroke: false,
-fillColor: airColours[band],
-fillOpacity: 0.40
-      }
-    )
-      .bindPopup(popup)
-      .addTo(airLayer);
-  }
-
-  if (airSamples.length) {
-    airStatus.textContent =
-      available + " of " + airSamples.length +
-      " sample tiles available · " + parameter.name +
-      " · modelled data. Missing values are unshaded.";
-  }
+function renderAir(){AQILegend();let count=0,dataCount=0;const opacity=Number($("opacity").value)/100;
+ for(const s of airSamples){const p=pointData(s);if(!p)continue;count++;
+  const b=band(p.values.european_aqi);if(b<0)continue;dataCount++;
+  const rect=L.rectangle([[s.lat-.05,s.lon-.05],[s.lat+.05,s.lon+.05]],{pane:"air",weight:.5,color:"#ffffff",fillColor:palette[b],fillOpacity:opacity,interactive:true});
+  rect.on("click",()=>showSample(s,p));rect.bindTooltip("European AQI "+safe(p.values.european_aqi)+" · "+categories[b]);
+  rect.addTo(airLayer);
+ }
+ $("map-legend").hidden=false;setMsg("mapped-count",count||"—");setMsg("data-count",dataCount||"—");
+ if(!count){setMsg("refresh-note",hasAir?"No model readings for selected time":"Loading modelled AQI…")}
+ if(selectedFeature?.kind==="air"&&selectedFeature.sample){const p=pointData(selectedFeature.sample);if(p)showSample(selectedFeature.sample,p)}
 }
-
-pollutantSelect.addEventListener("change", drawAirQuality);
-
-async function loadAirQuality() {
-  airStatus.textContent = "Loading modelled air quality...";
-
-  // A 5 × 5 sampling grid around Birmingham.
-  const points = [];
-
- for (let row = -4; row <= 4; row++) {
-  for (let column = -6; column <= 6; column++) {
-      points.push({
-        lat: Number((52.4862 + row * 0.1).toFixed(4)),
-        lon: Number((-1.8904 + column * 0.1).toFixed(4))
-      });
-    }
-  }
-
-  const query = new URLSearchParams({
-    latitude: points.map(point => point.lat).join(","),
-    longitude: points.map(point => point.lon).join(","),
-    current: "european_aqi,pm2_5,pm10,nitrogen_dioxide,ozone",
-    domains: "cams_europe",
-    timeformat: "unixtime",
-    timezone: "GMT"
-  });
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30000);
-
-  try {
-    const response = await fetch(
-      "https://air-quality-api.open-meteo.com/v1/air-quality?" +
-      query.toString(),
-      { signal: controller.signal }
-    );
-
-    if (!response.ok) {
-      throw new Error("Source returned HTTP " + response.status);
-    }
-
-    const result = await response.json();
-
-    if (!Array.isArray(result) || result.length !== points.length) {
-      throw new Error("Unexpected air-quality response");
-    }
-
-    airFetchedAt = new Date().toLocaleString("en-GB", {
-      timeZone: "Europe/London"
-    });
-
-    airSamples = points.map((point, index) => ({
-      ...point,
-      data: result[index]
-    }));
-
-    drawAirQuality();
-  } catch (error) {
-    airStatus.textContent =
-      "Air quality unavailable. " +
-      (error.name === "AbortError"
-        ? "Request timed out."
-        : error.message);
-
-    console.error(error);
-  } finally {
-    clearTimeout(timer);
-  }
+function measuresOf(station){const m=station.measures;const list=Array.isArray(m)?m:m?[m]:[];return list.find(x=>x.parameter==="level"&&x.qualifier==="Stage")||list.find(x=>x.parameter==="level")||null;}
+function normalizeStation(station){if(!Number.isFinite(Number(station.lat))||!Number.isFinite(Number(station.long)))return null;return {
+ lat:Number(station.lat),lon:Number(station.long),name:Array.isArray(station.label)?station.label.join(", "):safe(station.label,"Unnamed station"),
+ river:safe(station.riverName,"Not supplied"),id:safe(station.stationReference),measure:measuresOf(station)
+}}
+async function latestReading(station){const m=station.measure;if(!m?.["@id"])throw Error("No official level measure available");const u=new URL(m["@id"]);if(u.hostname!=="environment.data.gov.uk")throw Error("Unexpected reading source");u.protocol="https:";u.pathname=u.pathname.replace(/\/$/,"")+"/readings";u.search="?latest";const r=await getJSON(u.toString(),20000);return{reading:r.items?.[0]||null,measure:m}}
+function showRiverStation(s){selectedFeature={kind:"river",station:s};info(s.name,["River: "+s.river,"Station reference: "+s.id,"Loading latest official reading…"]);
+ fetchRiverAndHistory(s).catch(e=>{info(s.name,["River: "+s.river,"Latest reading unavailable: "+e.message]);drawChart(null,"Latest reading unavailable")});
 }
-
-map.attributionControl.addAttribution(
-  '<a href="https://open-meteo.com/">Open-Meteo</a> · ' +
-  '<a href="https://atmosphere.copernicus.eu/">CAMS</a>'
-);
-
-drawAirQuality();
-loadAirQuality();
+async function fetchRiverAndHistory(s){const latest=await latestReading(s);if(selectedFeature?.station!==s)return;const r=latest.reading;
+ info(s.name,["River: "+s.river,"Station reference: "+s.id,"Latest reading: "+(r&&Number.isFinite(Number(r.value))?r.value+" "+safe(latest.measure.unitName):"Unavailable"),"Observed: "+timeText(r?.dateTime),"Measurement: "+safe(latest.measure.qualifier),"Source: Environment Agency","Water-level reading alone does not establish flood risk."]);
+ if(!s.id||s.id==="Unavailable"){drawChart(null,"No station reference available");return}
+ try{const h=await getJSON(backend("/api/v1/river/history/"+encodeURIComponent(s.id)+"?days=7"),20000);if(selectedFeature?.station!==s)return;
+ const points=(h.items||[]).map(x=>({time:new Date(x.observedAt).getTime(),value:Number(x.value)})).filter(x=>Number.isFinite(x.time)&&Number.isFinite(x.value));
+ drawChart(points,"Observed river level · 7 days","Environment Agency readings · "+points.length+" observations");}
+ catch(e){drawChart(null,"Historical readings unavailable: "+e.message)}
+}
+function renderRiver(){legend([["River monitoring station","#2478a5"]],"Environment Agency stations");$("map-legend").hidden=false;
+ const search=$("station-search")?.value?.toLowerCase()||"";let count=0,withMeasures=0;const list=$("list-items");list.replaceChildren();
+ const wrap=el("div",undefined,"feature-list");list.append(wrap);
+ for(const s of riverStations){if(search&&!((s.name+" "+s.river).toLowerCase().includes(search)))continue;count++;if(s.measure)withMeasures++;
+  const marker=L.circleMarker([s.lat,s.lon],{pane:"river",radius:7,color:"#fff",weight:2,fillColor:"#2478a5",fillOpacity:.9});
+  marker.bindTooltip(s.name);marker.on("click",()=>showRiverStation(s));marker.addTo(riverLayer);
+  const btn=el("button",s.name+" · "+s.river);btn.addEventListener("click",()=>{map.setView([s.lat,s.lon],13);showRiverStation(s)});wrap.append(btn);
+ }
+ setMsg("mapped-count",count||"—");setMsg("data-count",withMeasures||"—");
+}
+function showDataset(kind){const title=kind==="carbon"?"Carbon emissions":"Waste management";
+ info(title,[kind==="carbon"?"Source: DESNZ local-authority annual greenhouse gas statistics":"Source: Defra household recycling statistics","Official yearly records have not been imported into this deployment.","No historical trend or geographic shading is shown until validated source values are available."]);
+ $("map-legend").hidden=true;setMsg("mapped-count","—");setMsg("data-count","—");
+ drawChart(null,"Official "+title.toLowerCase()+" dataset pending import");
+}
+function render(){airLayer.clearLayers();riverLayer.clearLayers();
+ if(selected==="air")renderAir();else if(selected==="river")renderRiver();else showDataset(selected);
+}
+const SVG="http://www.w3.org/2000/svg";
+function svgNode(tag,attrs,text){const n=document.createElementNS(SVG,tag);for(const [k,v] of Object.entries(attrs||{}))n.setAttribute(k,String(v));if(text!==undefined)n.textContent=text;return n;}
+function drawChart(points,message,footnote){const svg=$("trend-chart");svg.replaceChildren();setMsg("chart-status",message||"Select a feature");setMsg("chart-footnote",footnote||"Only retrieved measurements are charted.");
+ if(!Array.isArray(points)||points.length<2){svg.appendChild(svgNode("text",{x:30,y:105,fill:"#7a8e81","font-size":14},message||"No chart data available"));return}
+ const values=points.map(p=>p.value),times=points.map(p=>p.time);
+ let min=Math.min(...values),max=Math.max(...values);if(max<=min){min-=1;max+=1}
+ const left=55,right=700,top=18,bottom=152,dt=Math.max(...times)-Math.min(...times)||1,dy=max-min;
+ for(let i=0;i<4;i++){const y=top+(bottom-top)*i/3;svg.appendChild(svgNode("line",{x1:left,x2:right,y1:y,y2:y,stroke:"#e0ebe2"}));
+ svg.appendChild(svgNode("text",{x:6,y:y+4,fill:"#728c80","font-size":11},(max-dy*i/3).toFixed(1)))}
+ const d=points.map((p,i)=>(i?"L":"M")+(left+(p.time-Math.min(...times))/dt*(right-left)).toFixed(1)+","+(bottom-(p.value-min)/dy*(bottom-top)).toFixed(1)).join(" ");
+ svg.appendChild(svgNode("path",{d,fill:"none",stroke:"#24866c","stroke-width":2.5,"stroke-linejoin":"round"}));
+ svg.appendChild(svgNode("text",{x:left,y:179,fill:"#788e82","font-size":11},timeText(Math.min(...times)/1000)));
+ svg.appendChild(svgNode("text",{x:530,y:179,fill:"#788e82","font-size":11},timeText(Math.max(...times)/1000)));
+}
+function renderAirChart(s){const hourly=s.data?.hourly;if(!hourly){drawChart(null,"Hourly model series not available");return}
+ const key=currentPollutant(),values=hourly[key]||[],times=hourly.time||[],points=[];
+ for(let i=0;i<times.length;i++){const v=values[i],t=Number(times[i])*1000;if(v===null||!Number.isFinite(Number(v))||!Number.isFinite(t))continue;points.push({time:t,value:Number(v)})}
+ drawChart(points,"Model historical + forecast", "Open-Meteo / CAMS model series · "+key+" · forecasts are not measured observations.");
+}
+function updateFloods(){const box=$("warnings");box.replaceChildren();const list=floodItems.filter(x=>[1,2,3,4].includes(Number(x.severityLevel))).sort((a,b)=>Number(a.severityLevel)-Number(b.severityLevel));
+ const regional=list.filter(x=>/west midlands|birmingham|worcestershire|warwickshire|staffordshire|shropshire|solihull|coventry/i.test([x.description,x.floodArea?.label,x.eaAreaName,x.floodArea?.county].join(" ")));
+ const display=regional.length?regional:list.slice(0,6);
+ for(const warning of display.slice(0,12)){const level=Number(warning.severityLevel);const card=el("div",undefined,"warning-card severity-"+level);const title=level===4?"Warning no longer in force":level===3?"Flood alert":level===2?"Flood warning":"Severe flood warning";
+ card.append(el("strong",title),el("span",safe(warning.description||warning.floodArea?.label||warning.message,"Area not supplied")));box.append(card)}
+ if(!display.length)box.append(el("p","No warnings returned by the available source; this does not establish an absence of flood risk.","smallprint"));
+ setMsg("flood-status",(regional.length?regional.length+" region-matched warnings":list.length+" England-wide entries")+
+ " · Source checked "+timeText(fetchedTimes.flood)+" · "+(regional.length?"text matching only":"not geographically filtered"));
+}
+async function loadFloods(){try{let payload;try{payload=await getJSON(EA+"/id/floods?lat=52.4862&long=-1.8904&dist=55&_limit=500",22000)}catch{payload=await getJSON(backend(cfg.floodsPath||"/api/v1/floods"),20000);payload=payload.data||payload}
+ if(!Array.isArray(payload.items))throw Error("Unexpected flood-warning format");floodItems=payload.items;fetchedTimes.flood=Date.now()/1000;updateFloods();
+ }catch(e){setMsg("flood-status","Flood feed unavailable: "+e.message);$("warnings").replaceChildren();}}
+function warningGeometry(item){const area=item.floodAreaID||item.floodArea?.notation;if(!area)return null;return EA+"/id/floodAreas/"+encodeURIComponent(area)+"/polygon"}
+async function loadFloodPolygons(){floodLayer.clearLayers();const active=floodItems.filter(x=>[1,2,3].includes(Number(x.severityLevel))).slice(0,12);
+ for(const warning of active){try{const url=warningGeometry(warning);if(!url)continue;const geometry=await getJSON(url,13000);if(!geometry?.type)continue;
+ const severity=Number(warning.severityLevel),colour=severity===1?"#8b1538":severity===2?"#dc2626":"#d97706";
+ L.geoJSON(geometry,{pane:"flood",style:{color:colour,fillColor:colour,weight:2,fillOpacity:.18}}).bindPopup("Official flood warning: "+safe(warning.description)).addTo(floodLayer);
+ }catch{ /* One geometry failing never removes other warnings. */ }}
+}
+async function loadRiver(){try{let raw;try{raw=await getJSON(backend(cfg.stationsPath||"/api/v1/river/stations"),25000)}catch{raw=await getJSON(EA+"/id/stations?parameter=level&lat=52.4862&long=-1.8904&dist=30&_limit=500",25000)}
+ const items=raw.data?.items||raw.items;if(!Array.isArray(items))throw Error("Unexpected station format");
+ riverStations=items.map(normalizeStation).filter(Boolean);fetchedTimes.river=Date.now()/1000;if(selected==="river")render();
+ }catch(e){if(selected==="river")setMsg("refresh-note","River stations unavailable: "+e.message)}}
+function airPoints(){const pts=[];for(let r=-3;r<=3;r++)for(let c=-4;c<=4;c++)pts.push({lat:Number((CENTER[0]+r*.1).toFixed(4)),lon:Number((CENTER[1]+c*.1).toFixed(4))});return pts}
+async function loadAir(){const points=airPoints();
+ const query=new URLSearchParams({latitude:points.map(x=>x.lat).join(","),longitude:points.map(x=>x.lon).join(","),
+ current:"european_aqi,pm2_5,pm10,nitrogen_dioxide,ozone",
+ hourly:"european_aqi,pm2_5,pm10,nitrogen_dioxide,ozone",past_days:"7",forecast_days:"4",domains:"cams_europe",timeformat:"unixtime",timezone:"GMT"});
+ try{const raw=await getJSON(AQ+"?"+query.toString(),45000);const results=Array.isArray(raw)?raw:points.length===1?[raw]:[];
+ if(results.length!==points.length)throw Error("Unexpected CAMS grid response ("+results.length+" cells)");
+ airSamples=points.map((p,i)=>({...p,data:results[i]}));hasAir=true;fetchedTimes.air=Date.now()/1000;
+ if(selected==="air")render();
+ setMsg("refresh-note",airSamples.length+" model sample locations refreshed · "+timeText(fetchedTimes.air)+". Annual carbon/waste statistics are separate.");
+ }catch(e){setMsg("refresh-note","AQI map unavailable: "+e.message);hasAir=false;airSamples=[];if(selected==="air")render()}}
+async function refresh(){const btn=$("refresh");btn.disabled=true;setMsg("refresh-note","Retrieving official and modelled environmental feeds…");
+ await Promise.allSettled([loadRiver(),loadFloods(),loadAir()]);loadFloodPolygons();btn.disabled=false}
+$("basemap-select").addEventListener("change",e=>setBase(e.target.value));
+document.querySelectorAll(".layer-card").forEach(b=>b.addEventListener("click",()=>setLayer(b.dataset.layer)));
+$("time-view").addEventListener("change",e=>setView(e.target.value));
+$("period").addEventListener("change",render);
+$("pollutant").addEventListener("change",render);
+$("opacity").addEventListener("input",render);
+$("reset-map").addEventListener("click",()=>{map.setView(CENTER,9);map.invalidateSize(true)});
+$("list-view").addEventListener("click",()=>{$("list-panel").hidden=!$("list-panel").hidden;if(!$("list-panel").hidden&&selected!=="river"){$("list-items").textContent="Choose River levels to list station records."}});
+$("station-search").addEventListener("input",()=>{if(selected==="river")renderRiver()});
+$("refresh").addEventListener("click",refresh);
+$("auto-refresh").addEventListener("change",e=>{clearInterval(window.ecoRefreshTimer);if(e.target.checked)window.ecoRefreshTimer=setInterval(refresh,300000)});
+window.ecoRefreshTimer=setInterval(refresh,300000);
+$("map-error").addEventListener("click",()=>{$("basemap-select").value="osm";setBase("osm")});
+setLayer("air");setView("forecast");AQILegend();
+requestAnimationFrame(()=>map.invalidateSize(true));
+setTimeout(()=>map.invalidateSize(true),300);
+refresh();
+})();
