@@ -65,10 +65,51 @@ function setLayer(name){selected=name;document.querySelectorAll(".layer-card").f
  setView(view);airLayer.clearLayers();riverLayer.clearLayers();featuresLayer.clearLayers();render();
  if(name==="river"&&riverStations.length)showRiverExtent();
 }
+function dateLabel(ms){return new Date(ms).toISOString().slice(0,10)}
+function historyBounds(){
+ const now=Date.now();
+ if(selected==="air"){
+  const time=airSamples.flatMap(s=>s.data?.hourly?.time||[]).map(t=>Number(t)*1000)
+   .filter(t=>Number.isFinite(t)&&t<=now);
+  if(time.length)return [dateLabel(Math.min(...time)),dateLabel(Math.max(...time))];
+  return [dateLabel(now-7*86400000),dateLabel(now)];
+ }
+ return [dateLabel(now-13*86400000),dateLabel(now)];
+}
+function updateCalendar(){
+ const show=view==="historical"&&(selected==="air"||selected==="river");
+ $("historical-date-controls").hidden=!show;
+ $("period").parentElement.hidden=show;
+ if(!show)return;
+ const [min,max]=historyBounds();
+ const from=$("history-from"),to=$("history-to");
+ for(const picker of [from,to]){picker.min=min;picker.max=max}
+ if(!from.value||from.value<min||from.value>max)from.value=min;
+ if(!to.value||to.value<min||to.value>max)to.value=max;
+ $("history-date-help").textContent=(selected==="air"?"CAMS model history":"Environment Agency station history")+
+  " available: "+min+" to "+max+". No missing observations are invented.";
+}
+function historyTarget(){
+ const to=$("history-to").value;
+ return view==="historical"&&to?Math.min(Date.now(),Date.parse(to+"T23:59:59Z")):Date.now();
+}
+function onHistoryDateChange(){
+ const from=$("history-from"),to=$("history-to");
+ if(from.value&&to.value&&from.value>to.value){
+  $("history-date-help").textContent="Start date must not be after end date.";
+  return;
+ }
+ if(selected==="air"){render();if(selectedFeature?.kind==="air"&&selectedFeature.sample)renderAirChart(selectedFeature.sample)}
+ else if(selected==="river"){
+  if(selectedFeature?.kind==="river"&&selectedFeature.station)showRiverStation(selectedFeature.station);
+  else drawChart(null,"Click a river station to inspect the chosen historical dates");
+ }
+}
 function setView(value){
  if((selected==="carbon"||selected==="waste")&&value==="forecast")value="historical";
  view=value;$("time-view").value=value;
  const annual=selected==="carbon"||selected==="waste";
+ updateCalendar();
  setMsg("time-label",annual?"Annual":value==="forecast"?"Forecast":value==="historical"?"Historical":"Live");
  $("period-label").textContent=annual?"Published period":value==="forecast"?"Forecast horizon":value==="historical"?"Historical period":"Latest reading";
  const previous=$("period").value;$("period").replaceChildren();
@@ -80,13 +121,13 @@ function setView(value){
    options=[...years].sort().reverse().map(y=>[String(y),String(y)]);
    if(!options.length)options=[["latest","Latest published"]];
  }else{
-   options=value==="forecast"?[[24,"+24 hours"],[48,"+48 hours"],[72,"+72 hours"]]:value==="historical"?[[24,"Past 24 hours"],[72,"Past 3 days"],[168,"Past 7 days"]]:[[0,"Latest available"]];
+   options=value==="forecast"?[[24,"+24 hours"],[48,"+48 hours"],[72,"+72 hours"]]:value==="historical"?[[0,"Use calendar dates below"]]:[[0,"Latest available"]];
  }
  for(const [key,label] of options){const opt=el("option",label);opt.value=key;$("period").append(opt)}
  if([...$("period").options].some(o=>o.value===previous))$("period").value=previous;
  render();if(selected==="air"&&view==="forecast")loadAqiPredictionGrid();
 }
-function pointData(sample){if(view==="forecast")return null;const d=sample.data;if(!d)return null;const key=currentPollutant();const hourly=d.hourly||{},times=hourly.time||[];const target=Date.now()+ (view==="historical"?-Number($("period").value)*3600000:0);
+function pointData(sample){if(view==="forecast")return null;const d=sample.data;if(!d)return null;const key=currentPollutant();const hourly=d.hourly||{},times=hourly.time||[];const target=historyTarget();
  if(view==="current"&&d.current&&d.current.european_aqi!=null){
   const observed=Number(d.current.time)*1000;
   if(Number.isFinite(observed)&&observed<=Date.now()+3600000)
@@ -96,7 +137,7 @@ function pointData(sample){if(view==="forecast")return null;const d=sample.data;
  for(let i=0;i<times.length;i++){
   const timestamp=Number(times[i])*1000;
   if(!Number.isFinite(timestamp)||timestamp>Date.now()+3600000)continue;
-  if(view==="historical"&&timestamp>target)continue;
+  if(view==="historical"&&(!inSelectedDates(timestamp)||timestamp>target))continue;
   const diff=Math.abs(timestamp-target);if(diff<bestDiff){bestDiff=diff;best=i}
  }
  if(best<0 || (view==="historical"&&bestDiff>4*3600000))return null;
@@ -391,6 +432,7 @@ function showDataset(kind){
  drawChart(null,"Click a district for its historical trend","Records are published annually. Missing years are not predicted.");
 }
 function inSelectedDates(t){
+ if(view!=="historical"||(selected!=="air"&&selected!=="river"))return true;
  const from=$("history-from")?.value,to=$("history-to")?.value;
  if(from&&t<Date.parse(from+"T00:00:00Z"))return false;
  if(to&&t>Date.parse(to+"T23:59:59Z"))return false;
@@ -533,7 +575,7 @@ async function loadAir(){
    fetchedTimes.air=Date.now()/1000;
   }
   airSamples=values;hasAir=true;
-  if(selected==="air")render();
+  if(selected==="air"){updateCalendar();render()}
   setMsg("refresh-note",airSamples.length+" spatial air-model cells · "+timeText(fetchedTimes.air)+
    ". Point stations and official flood areas use separate layers.");
  }catch(e){hasAir=airSamples.length>0;if(selected==="air"&&!hasAir)render();
@@ -693,6 +735,12 @@ async function refresh(){const btn=$("refresh");btn.disabled=true;setMsg("refres
 $("basemap-select").addEventListener("change",e=>setBase(e.target.value));
 document.querySelectorAll(".layer-card").forEach(b=>b.addEventListener("click",()=>setLayer(b.dataset.layer)));
 $("time-view").addEventListener("change",e=>setView(e.target.value));
+$("history-from").addEventListener("change",onHistoryDateChange);
+$("history-to").addEventListener("change",onHistoryDateChange);
+$("history-reset").addEventListener("click",()=>{
+ $("history-from").value="";$("history-to").value="";
+ updateCalendar();onHistoryDateChange();
+});
 $("period").addEventListener("change",()=>{if(selected==="air"&&view==="forecast")loadAqiPredictionGrid();else render()});
 $("pollutant").addEventListener("change",()=>{if(selected==="air"&&view==="forecast"){render();if(airSamples.length)loadAQITrendForSample(defaultAirSample())}else render()});
 $("opacity").addEventListener("input",render);
