@@ -20,6 +20,30 @@ await check('aqi_current_grid',async()=>{
  return {mode:await page.locator('#time-view').inputValue(),mapped:await page.locator('#mapped-count').innerText(),
      validCells:await page.locator('#data-count').innerText(),polygons};
 });
+await check('aqi_cell_click_popup',async()=>{
+ await page.locator('#time-view').selectOption('current');
+ await page.waitForFunction(()=>document.querySelector('#data-count')?.textContent?.trim()==='63',undefined,{timeout:60000});
+ await page.waitForFunction(()=>document.querySelectorAll('.leaflet-air-pane path').length>40,undefined,{timeout:20000});
+ const candidate=await page.evaluate(()=>{
+  const map=document.querySelector('#map').getBoundingClientRect();
+  const cells=[...document.querySelectorAll('.leaflet-air-pane path')];
+  for(const cell of cells){
+   const b=cell.getBoundingClientRect();
+   const x=b.left+b.width/2,y=b.top+b.height/2;
+   if(b.width>5&&b.height>5&&x>map.left+80&&x<map.right-65&&y>map.top+45&&y<map.bottom-120)
+    return {x,y,box:{width:b.width,height:b.height},count:cells.length};
+  }
+  return null;
+ });
+ if(!candidate)throw Error('No visible clickable AQI cell polygon in map viewport');
+ await page.mouse.click(candidate.x,candidate.y);
+ await page.locator('.leaflet-popup-content').waitFor({timeout:10000});
+ const popup=await page.locator('.leaflet-popup-content').innerText();
+ const details=await page.locator('#feature-details').innerText();
+ if(!popup.includes('European AQI')||!details.includes('PM₂.₅')||!details.includes('PM₁₀'))throw Error('Cell did not open its own pollutants and details: '+JSON.stringify({popup,details:details.slice(0,260)}));
+ if(!details.includes('AQI grid'))throw Error('Selected cell coordinates missing from feature explorer');
+ return {cellCount:candidate.count,popup,details:details.slice(0,300)};
+});
 await check('aqi_forecast_grid',async()=>{
  await page.locator('#time-view').selectOption('forecast');
  await page.waitForFunction(()=>Number(document.querySelector('#data-count')?.textContent)>=50,undefined,{timeout:100000});
