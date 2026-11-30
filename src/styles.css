@@ -65,3 +65,14 @@ button,input,select{font:inherit}button{cursor:pointer}button:focus-visible,inpu
 .source-status-row:last-child{border-bottom:0}
 .source-status-row strong{font-size:11px;color:#245747}
 .source-status-row a{color:#287e65;text-decoration:underline}
+
+/* Native historical-calendar inputs use the browser date picker, not free-text dates. */
+.historical-date-controls{margin:8px 0 16px;padding:12px;border:1px solid #c9dfd2;background:#f4faf5;border-radius:10px}
+.historical-date-controls[hidden]{display:none!important}
+.historical-date-controls>strong{display:block;font-size:12px;color:#185b46;margin-bottom:8px}
+.history-date-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.history-date-row .control-group{margin:0}
+.history-date-row label{display:block;font-size:11px;font-weight:700;margin-bottom:5px}
+.history-date-row input[type=date]{display:block;width:100%;min-width:0;padding:8px 4px;background:white;border:1px solid #bbd2c3;border-radius:7px;color:#173c34;font-size:12px}
+.date-reset{margin-top:9px;border:1px solid #c6ddce;background:#fff;border-radius:7px;color:#176044;padding:7px 10px;font-size:11px;cursor:pointer}
+#history-date-help{margin:8px 0 0}
