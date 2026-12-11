@@ -66,7 +66,7 @@ function setLayer(name){if(name!==selected){selectedFeature=null;annualSelection
  $("time-view").querySelector('option[value="forecast"]').disabled=false;
  setView(view);
  if(name==="river"&&riverStations.length)showRiverExtent();
- if(name==="flood"&&view==="forecast")loadFloodMLStatus();
+ 
 }
 function dateLabel(ms){return new Date(ms).toISOString().slice(0,10)}
 function historyBounds(){
@@ -127,7 +127,7 @@ async function loadArchivedAQI(){
    " / 63 grids with archived AQI values for "+key+". Model estimates, not ground sensors.";
   setMsg("refresh-note","Historical CAMS Europe archive loaded: "+key);
  }catch(e){
-  if(request!==historicalRequest)return;
+  if(request!==historicalRequest||selected!=="air"||view!=="historical"||selectedHistoryPeriod()!==key)return;
   archivedAQI=null;archivedAQIRange=null;
   render();
   $("history-date-help").textContent="Archived source unavailable: "+e.message+". No values have been estimated.";
@@ -186,7 +186,7 @@ function onHistoryDateChange(){
 }
 function setView(value){
 
- riverRequest++;annualRequest++;aqiTrendRequest++;lastPredictionRequest++;
+ riverRequest++;annualRequest++;aqiTrendRequest++;lastPredictionRequest++;historicalRequest++;
  view=value;$("time-view").value=value;
  $("model-control").hidden=value!=="forecast";
  const annual=selected==="carbon"||selected==="waste";
@@ -510,7 +510,7 @@ async function loadAnnualMLForecast(){
      "Latest published period: "+response.reportingPeriod,"Model: "+response.model,
      "This is not an official future statistic.",...notes]);
   drawChart(null,available?"Click a district to inspect modelled annual values":"Annual prediction unavailable",
-   available+" / 7 district forecasts passed time-ordered validation; official annual history must be expanded.");
+   available+" / 7 district forecasts available after one-year validation; longer horizons are experimental.");
  }catch(err){if(selected===kind&&view==="forecast")
   info("Annual forecasting status",["Forecast service unavailable: "+err.message]);}
 }
@@ -549,7 +549,7 @@ function showDataset(kind){
   const code=feature.properties?.areaCode||feature.properties?.LAD25CD;
   const area=byCode.get(code);if(!area)continue;
   const forecast=view==="forecast"&&annualMLCache?.kind===kind&&annualMLCache?.period===Number($("period").value)&&annualMLCache?.method===forecastModel?annualMLCache.response.districts.find(d=>d.areaCode===code):null;
-  const raw=view==="forecast"?(forecast?.available?forecast.forecasts.at(-1)?.value:null):area[kind]?.[period],value=raw===null||raw===undefined?NaN:Number(raw);
+  const raw=view==="forecast"?(forecast?.available?forecast.forecasts.at(-1)?.value:null):area[kind]?.[period],value=numeric(raw);
   const valid=Number.isFinite(value)&&value>=0&&(kind!=="waste"||value<=100);
   const color=valid?(cats.find(q=>value<=q.max)?.color||"#b7c1bb"):"#b7c1bb";
   prepared.push({code,area,feature,forecast,name:area.name||feature.properties?.name||code,value,valid,color});
@@ -594,7 +594,7 @@ function showDataset(kind){
 
  setMsg("mapped-count",prepared.length);setMsg("data-count",prepared.filter(x=>x.valid).length);
  const listWrap=el("div",undefined,"feature-list");
- for(const row of prepared){const b=el("button",row.name+" · "+(row.valid?row.value.toFixed(1)+" "+unit:"N/A"));b.onclick=()=>selectArea(row,true);listWrap.append(b)}
+ for(const row of prepared){if($("station-search").value.trim()&&!row.name.toLowerCase().includes($("station-search").value.trim().toLowerCase()))continue;const b=el("button",row.name+" · "+(row.valid?row.value.toFixed(1)+" "+unit:"N/A"));b.onclick=()=>selectArea(row,true);listWrap.append(b)}
  list.append(listWrap);
  const retained=annualSelection?.kind===kind?prepared.find(x=>x.code===annualSelection.code):null;
   if(retained)selectArea(retained);else drawChart(null,"Click a district for its historical trend","Records are published annually. Missing years are not predicted.");
@@ -626,7 +626,7 @@ function drawChart(points,message,footnote){points=Array.isArray(points)?points.
  if(observed.length===1)svg.appendChild(svgNode("circle",{cx:x(observed[0]),cy:y(observed[0]),r:3,fill:"#24866c"}));
  if(forecast.length){const combined=observed.length?[observed.at(-1),...forecast]:forecast;svg.appendChild(svgNode("path",{d:pathOf(combined),fill:"none",stroke:"#d17832","stroke-width":2.5,"stroke-dasharray":"6 4"}));for(const p of forecast)svg.appendChild(svgNode("circle",{cx:x(p),cy:y(p),r:2.5,fill:"#d17832"}));}
  const firstTime=Math.min(...times),lastTime=Math.max(...times);
- const axisLabel=t=>new Date(t).toLocaleDateString("en-GB",{timeZone:"UTC",day:"2-digit",month:"short",year:"numeric"});
+ const axisLabel=t=>["carbon","waste"].includes(selected)?(selected==="waste"?new Date(t).getUTCFullYear()+"/"+String(new Date(t).getUTCFullYear()+1).slice(-2):String(new Date(t).getUTCFullYear())):new Date(t).toLocaleDateString("en-GB",{timeZone:"UTC",day:"2-digit",month:"short",year:"numeric"});
  // Four x-axis dates give visual confirmation that the entire selected range is plotted.
  for(let i=0;i<=3;i++){
   const t=firstTime+(lastTime-firstTime)*i/3,x=left+(right-left)*i/3;
@@ -803,7 +803,7 @@ async function loadFloodSnapshotTrend(){
  if(!status||!svg)return;
  try{
   const response=await getJSON(backend("/api/v1/spatial/flood-snapshot-trend?limit=100"),22000);
-  const rows=(response.points||[]).map(r=>({time:Date.parse(r.capturedAt),value:Number(r.warningCount)}))
+  const rows=(response.points||[]).map(r=>({time:Date.parse(r.capturedAt),value:numeric(r.warningCount)}))
    .filter(x=>Number.isFinite(x.time)&&Number.isFinite(x.value)&&inSelectedDates(x.time));
   svg.replaceChildren();
   if(rows.length<2){
@@ -842,7 +842,7 @@ async function loadAqiPredictionGrid(){
    await loadAQITrendForSample(chosen||defaultAirSample());
   }
  }catch(e){
-  if(request!==lastPredictionRequest)return;
+  if(request!==lastPredictionRequest||selected!=="air"||view!=="forecast")return;
   if(!predictedAqiGrid)render();
   setMsg("refresh-note","Forecast refresh failed: "+e.message+". Existing grid data retained where previously loaded; no provider forecast substituted.");
  }
@@ -867,7 +867,7 @@ async function loadAQITrendForSample(sample){
    "&method="+forecastModel),55000);
   if(!active()||(selectedFeature?.kind==="air-forecast"&&(Math.abs(selectedFeature.lat-sample.lat)>.001||Math.abs(selectedFeature.lon-sample.lon)>.001)))return;
   if(!response.available){drawChart(recent,"Historical observations available; forecast unavailable","Reason: "+safe(response.reason));return}
-  const forecast=(response.points||[]).map(p=>({time:Date.parse(p.time),value:Number(p.value)})).filter(p=>Number.isFinite(p.time)&&Number.isFinite(p.value));
+  const forecast=(response.points||[]).map(p=>({time:Date.parse(p.time),value:numeric(p.value)})).filter(p=>Number.isFinite(p.time)&&Number.isFinite(p.value));
   drawForecastChart(recent,forecast,response);
  }catch(e){if(active())drawChart(recent,"Model training unavailable","Historical model estimates shown. Error: "+e.message)}
 }
@@ -877,7 +877,7 @@ function drawForecastChart(history,forecast,metadata){
  const yMin=Math.min(...all.map(p=>p.value)),yMax=Math.max(...all.map(p=>p.value)),span=Math.max(1,yMax-yMin);
  const xMin=Math.min(...all.map(p=>p.time)),xMax=Math.max(...all.map(p=>p.time)),duration=Math.max(1,xMax-xMin);
  const pathOf=points=>points.map((p,i)=>(i?"L":"M")+(48+650*(p.time-xMin)/duration).toFixed(1)+","+(155-130*(p.value-yMin)/span).toFixed(1)).join(" ");
- for(let i=0;i<4;i++){const y=25+i*130/3;svg.appendChild(svgNode("line",{x1:48,x2:698,y1:y,y2:y,stroke:"#e5ece6"}))}
+ for(let i=0;i<4;i++){const y=25+i*130/3;svg.appendChild(svgNode("line",{x1:48,x2:698,y1:y,y2:y,stroke:"#e5ece6"}));svg.appendChild(svgNode("text",{x:4,y:y+4,fill:"#50675d","font-size":11},(yMin+span*(1-i/3)).toFixed(1)))}
  const first=history.length?history:forecast;
  if(history.length>1)svg.appendChild(svgNode("path",{d:pathOf(history),fill:"none",stroke:"#26866d","stroke-width":2.4}));
  if(forecast.length){
@@ -887,7 +887,7 @@ function drawForecastChart(history,forecast,metadata){
  const date=timeText(xMin/1000),until=timeText(xMax/1000);
  svg.appendChild(svgNode("text",{x:48,y:178,fill:"#6e847a","font-size":10},date));
  svg.appendChild(svgNode("text",{x:485,y:178,fill:"#6e847a","font-size":10},until));
- setMsg("chart-status",metadata.model+" · "+metadata.horizonHours+"-hour prediction");
+ setMsg("chart-status",metadata.model+" · "+metadata.horizonHours+"-hour prediction · "+currentPollutant()+(currentPollutant()==="european_aqi"?" (index)":" (µg/m³)"));
  setMsg("chart-footnote","Green: historical CAMS model estimates. Orange dashed: locally trained predictions. "+
  "One-hour holdout MAE "+safe(metadata.validation?.modelMAE)+", persistence "+safe(metadata.validation?.persistenceMAE)+
  ". The displayed multi-hour horizon has not been separately validated.");
@@ -932,11 +932,11 @@ $("history-reset").addEventListener("click",()=>{
  updateCalendar();onHistoryDateChange();
 });
 $("period").addEventListener("change",()=>{if(selected==="air"&&view==="forecast")loadAqiPredictionGrid();else if(view==="forecast"&&(selected==="carbon"||selected==="waste"))loadAnnualMLForecast();else render()});
-$("pollutant").addEventListener("change",()=>{if(selected==="air"&&view==="forecast"){render();if(airSamples.length)loadAQITrendForSample(defaultAirSample())}else render()});
+$("pollutant").addEventListener("change",()=>{if(selected==="air"&&view==="forecast"){render();{const chosen=locateSelectedAQISample()||defaultAirSample();if(chosen)loadAQITrendForSample(chosen)}}else render()});
 $("opacity").addEventListener("input",render);
 $("reset-map").addEventListener("click",()=>{map.setView(CENTER,10);map.invalidateSize(true)});
 $("list-view").addEventListener("click",()=>{$("list-panel").hidden=!$("list-panel").hidden;$("list-view").setAttribute("aria-expanded",String(!$("list-panel").hidden));if(!$("list-panel").hidden)render()});
-$("station-search").addEventListener("input",()=>{if(selected==="river")renderRiver();else if(selected==="air")renderAirList();});
+$("station-search").addEventListener("input",()=>{if(selected==="river")renderRiver();else if(selected==="air")renderAirList();else render();});
 $("forecast-model").addEventListener("change",e=>{forecastModel=e.target.value;if(view==="forecast")setView(view)});
 $("flood-toggle").addEventListener("change",e=>{if(e.target.checked)floodLayer.addTo(map);else map.removeLayer(floodLayer)});
 $("refresh").addEventListener("click",refresh);
