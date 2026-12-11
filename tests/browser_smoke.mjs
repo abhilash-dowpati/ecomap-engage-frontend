@@ -73,6 +73,7 @@ await check('district_area_interaction',async()=>{
  const summary={};
  for(const kind of ['carbon','waste']){
   await page.locator('#layer-'+kind).click();
+  await page.locator('#time-view').selectOption('current');
   await page.waitForFunction(()=>document.querySelector('#mapped-count')?.textContent?.trim()==='7',undefined,{timeout:30000});
   const labels=await page.locator('.district-map-label').count();
   if(labels!==0)throw Error('District values should not be permanently printed over map');
