@@ -1,55 +1,80 @@
-# EcoMap Engage — Birmingham Environmental Observatory
+# EcoMap Engage — Frontend
 
-Frontend: https://ecomap-engage-frontend-production.up.railway.app/
+EcoMap Engage is an interactive Web GIS application for exploring environmental conditions across Birmingham and the West Midlands. The dashboard brings together air quality, river levels, flood warnings, carbon emissions and waste management through a common map interface.
 
-Backend API: https://ecomap-engage-backend-production.up.railway.app/docs
+[Live application](https://ecomap-engage-frontend-production.up.railway.app/) · [Backend repository](https://github.com/abhilash-dowpati/ecomap-engage-backend) · [API documentation](https://ecomap-engage-backend-production.up.railway.app/docs)
 
-## Overview
+## Environmental layers
 
-Interactive three-column environmental monitoring prototype with Leaflet, historical data charts, source-labelled time views, and an official warnings sidebar. The interface is reconstructed from the prior project design and is not claimed to be a byte-for-byte copy.
-
-## Implemented spatial layers
-
-| Layer | Spatial unit | Source | Period |
+| Layer | Data source | Map representation | Available time views |
 |---|---|---|---|
-| River monitoring | Environment Agency station points | Environment Agency | Latest readings, observed historical series (up to 14 recent days from API), experimental one-step forecast labelled as next monitoring interval |
-| Flood warnings | Official flood warning polygons | Environment Agency | Current alerts plus stored collection-time snapshot trends (not a complete archive) |
-| Air quality | Display sample rectangles centred on model query locations | Open-Meteo / CAMS Europe | Current, available historical model series and 72-hour model forecast |
-| Carbon emissions | Seven metropolitan local authority districts | DESNZ | Published annual emissions per capita; 2005–2024 for all seven |
-| Waste management | Identical seven district boundaries | Defra | Household recycling rates for 2024/25 and verified 2023/24 district records where available |
+| Air quality | CAMS Europe via Open-Meteo | 63 spatial sampling tiles | Current estimates, historical records and experimental 24-, 48- and 72-hour predictions |
+| River levels | Environment Agency | Monitoring station points | Latest readings, historical date ranges and next-interval predictions |
+| Flood warnings | Environment Agency | Official warning area polygons | Current warnings and collected snapshot trends |
+| Carbon emissions | DESNZ via ONS | Seven metropolitan district boundaries | Annual records, 2005–2024; experimental annual predictions where supported |
+| Waste management | Defra | Seven metropolitan district boundaries | Published recycling rates for 2023/24 and 2024/25, subject to data availability |
 
-The same district geometries and codes are reused for carbon and waste, with separate colour legends. Missing years and district values must remain unavailable. Display grid rectangles are illustrative sample positions, not original atmospheric grid cells. Annual statistics are **not live sensor readings**. Air quality values are model estimates.
+The air-quality tiles represent sampling locations rather than the original atmospheric model grid. Carbon and waste statistics describe local-authority areas, not individual locations or real-time measurements.
 
-## Files
+## Dashboard functionality
 
-- `index.html` — page layout, map, timeline controls, layer selectors, warning sidebar, chart container
-- `src/app.js` — Leaflet interactions, official data requests, choropleths, legends, time filters, chart rendering
-- `src/config.js` — backend API URL and settings
-- `src/styles.css` — responsive three-column layout
-- `Dockerfile` — Nginx static hosting
-- `.gitignore` — ignore local environment files
+- Interactive Leaflet map with layer selection, legends, opacity controls and feature popups.
+- Historical date selection and location-specific trend charts.
+- Searchable feature lists and source information for environmental records.
+- Experimental forecasts using Ridge Regression and Random Forest, where sufficient historical data are available.
+- Separate visual treatment of historical values and predicted values.
+- Official flood warning information and a toggle for warning area polygons.
 
-Backend JSON datasets, Python API, dependencies and deployment configuration are in `abhilash-dowpati/ecomap-engage-backend`.
+## Implementation
 
-## Reproduce
+| File or directory | Description |
+|---|---|
+| `index.html` | Dashboard layout and interface controls |
+| `src/app.js` | Map interactions, API requests, data presentation and chart rendering |
+| `src/config.js` | Backend connection settings |
+| `src/styles.css` | Dashboard styling and responsive layout |
+| `tests/` | Structural, behavioural and browser tests |
+| `.github/workflows/` | Automated testing workflows |
+| `Dockerfile` | Nginx container configuration |
 
-Serve the frontend from a local HTTP server:
+## Local setup
+
+Python 3 is sufficient to serve the static frontend locally. The configured backend must be accessible.
 
 ```sh
+git clone https://github.com/abhilash-dowpati/ecomap-engage-frontend.git
+cd ecomap-engage-frontend
 python -m http.server 5173
 ```
 
-Open `http://localhost:5173`. Configure the backend URL in `src/config.js`. No build step is required. Cross-origin requests require CORS support from FastAPI. Production deploys automatically on Railway when its GitHub source is updated.
+Open http://localhost:5173 in a browser. The backend URL can be changed in `src/config.js`. No frontend compilation step is required. Cross-origin requests depend on the backend CORS configuration.
 
-## Data interpretation and limitations
+## Testing
 
-- A selected calendar date never implies an annual DESNZ or Defra observation was collected on that date. Reporting periods are calendar years for emissions and financial years for recycling.
-- The district carbon dataset contains 20 annual values per authority (2005–2024). Verify against the linked official source before formal evaluation.
-- Historical Defra coverage is incomplete; one district may lack the earlier period.
-- Water-level forecasts use an experimental held-out evaluated model, where the server has sufficient continuous readings; they are not flood alerts.
-- Source failures, unavailable official geometry and missing observations should be reported rather than replaced with invented figures.
-- Map/source functionality and visual equivalence to the older version require a browser acceptance test.
+The test suite checks the dashboard structure, feature selection, historical data display, forecast presentation and selected failure scenarios.
 
-## Dissertation reproducibility
+| Test script | Purpose |
+|---|---|
+| `tests/ui_smoke.mjs` | Interface structure and required application controls |
+| `tests/regression.mjs` | Behavioural regression tests, including missing values and outdated responses |
+| `tests/browser_smoke.mjs` | Functional verification of the deployed dashboard using Playwright and Chromium |
 
-Document the source URLs, retrieval date, spatial identifiers, measurement units, date conventions, data coverage, missing-data handling, preprocessing and model evaluation in the dissertation. Check all university rules for authorship, external assistance and acknowledgements.
+Run the source checks with Node.js 22:
+
+```sh
+node --check src/app.js
+node tests/ui_smoke.mjs
+node tests/regression.mjs
+```
+
+The live browser workflow runs against the Railway application and saves a test report and screenshot as workflow artifacts. See [GitHub Actions](https://github.com/abhilash-dowpati/ecomap-engage-frontend/actions).
+
+## Data interpretation
+
+Environmental layers have different reporting periods, spatial resolutions and data availability. Missing values are displayed as unavailable. Historical river and air-quality coverage depends on the upstream archives. Recycling records for 2023/24 are incomplete across the seven districts.
+
+Predictions are experimental and are not official environmental warnings or health advice. The Environment Agency remains the authoritative source for flood warnings.
+
+## Reproducibility
+
+The frontend source, configuration, test scripts and deployment container are maintained in this repository. Environmental datasets, source adapters, model training and experimental evaluation are maintained in the [backend repository](https://github.com/abhilash-dowpati/ecomap-engage-backend). A repeat of a live browser test may return different environmental values because the upstream services are updated over time.
