@@ -168,16 +168,6 @@ function onHistoryDateChange(){
   clearTimeout(historicalDateTimer);
   historicalDateTimer=setTimeout(()=>loadArchivedAQI(),450);
   return;
-  if(selectedFeature?.kind==="air"&&selectedFeature.sample){
-   const value=pointData(selectedFeature.sample);
-   if(value)showSample(selectedFeature.sample,value);
-   else{
-    info("AQI grid · "+selectedFeature.sample.lat.toFixed(3)+", "+selectedFeature.sample.lon.toFixed(3),
-     ["No AQI reading for the selected dates: "+selectedHistoryPeriod(),
-      "Choose another calendar range. Missing measurements are not filled with predictions."]);
-    renderAirChart(selectedFeature.sample);
-   }
-  }
  }
  else if(selected==="river"){
   if(selectedFeature?.kind==="river"&&selectedFeature.station)showRiverStation(selectedFeature.station);
@@ -511,7 +501,7 @@ async function loadAnnualMLForecast(){
      "This is not an official future statistic.",...notes]);
   drawChart(null,available?"Click a district to inspect modelled annual values":"Annual prediction unavailable",
    available+" / 7 district forecasts available after one-year validation; longer horizons are experimental.");
- }catch(err){if(selected===kind&&view==="forecast")
+ }catch(err){if(active())
   info("Annual forecasting status",["Forecast service unavailable: "+err.message]);}
 }
 async function loadFloodMLStatus(){
@@ -562,6 +552,7 @@ function showDataset(kind){
    row.valid?(view==="forecast"?"Experimental forecast: ":"Published value: ")+row.value.toFixed(1)+" "+unit:(view==="forecast"?row.forecast?.reason||"Prediction pending or unavailable":"No verified record for this period"),
    "Publisher: "+safe(spec?.publisher),
    "Annual reporting period; not a live sensor reading."];
+  if(view==="forecast"&&row.forecast?.validation){const v=row.forecast.validation;lines.push("Model: "+safe(row.forecast.model),"Held-out one-year MAE: "+safe(v.MAE)+" "+unit,"Persistence MAE: "+safe(v.persistenceMAE)+" "+unit,"Holdout years: "+safe(v.holdoutYears?.join(", ")),"Multi-year horizon has not been separately validated.");}
   info(areaName,lines);
   const source=el("a","Official data source ↗");
   source.href=spec?.sourceUrl||"#";source.target="_blank";source.rel="noopener noreferrer";
