@@ -2,6 +2,8 @@ name: Frontend source checks
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 jobs:
   verify:
@@ -15,3 +17,6 @@ jobs:
         run: node --check src/app.js
       - name: Validate map controls and layer endpoints
         run: node tests/ui_smoke.mjs
+
+      - name: Behavioural regression tests
+        run: node tests/regression.mjs

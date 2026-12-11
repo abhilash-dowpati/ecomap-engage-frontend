@@ -1,0 +1,25 @@
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+const js=fs.readFileSync('src/app.js','utf8');
+new vm.Script(js);
+function section(start,end){const a=js.indexOf(start),b=js.indexOf(end,a);assert.ok(a>=0&&b>a,start);return js.slice(a,b)}
+const tests=[];
+const check=(name,fn)=>{fn();tests.push(name);console.log('PASS',name)};
+const numbers=section('const breaks=','const safe=');
+const n=vm.runInNewContext(numbers+';({numeric,band})');
+check('missing numerical inputs never become zero',()=>{for(const v of [null,undefined,'',' ',false,NaN,Infinity])assert.ok(Number.isNaN(n.numeric(v)));assert.equal(n.numeric(0),0);assert.equal(n.numeric('0'),0);assert.equal(n.band(null),-1);assert.equal(n.band(0),0);assert.equal(n.band(101),5)});
+const nodes=[];const messages={};
+const svg={replaceChildren(){nodes.length=0},appendChild(x){nodes.push(x)}};
+const ctx=vm.createContext({selected:'carbon',$:()=>svg,setMsg:(k,v)=>messages[k]=v,svgNode:(tag,attrs,text)=>({tag,attrs,text})});
+vm.runInContext(section('function drawChart(','function renderAirChart('),ctx);
+check('observed and forecast series are distinct',()=>{ctx.drawChart([{time:Date.UTC(2023,0),value:5},{time:Date.UTC(2024,0),value:4},{time:Date.UTC(2025,0),value:3,predicted:true}],'Forecast','');const paths=nodes.filter(x=>x.tag==='path');assert.equal(paths.length,2);assert.equal(paths[0].attrs.stroke,'#24866c');assert.equal(paths[1].attrs['stroke-dasharray'],'6 4');assert.ok(nodes.some(x=>x.tag==='text'&&x.text==='2025'));});
+check('single valid reading is visible and invalid points are discarded',()=>{ctx.drawChart([{time:1,value:null},{time:2,value:0},{time:3,value:NaN}],'Single','');assert.equal(nodes.filter(x=>x.tag==='circle').length,1);assert.equal(nodes.filter(x=>x.tag==='path').length,0);});
+check('empty series displays explicit no-data state',()=>{ctx.drawChart(null,'No data','');assert.equal(nodes.length,1);assert.equal(nodes[0].text,'No data')});
+const rc=vm.createContext({numeric:n.numeric,selected:'river',view:'historical',forecastModel:'ridge',riverRequest:0,selectedFeature:null,selectedHistoryPeriod:()=> '2025-11-01 to 2025-11-02',latestReading:async()=>{throw Error('feed offline')},info:()=>{},safe:v=>v??'Unavailable',timeText:v=>v??'Unavailable',inSelectedDates:()=>true,$:id=>({value:id==='history-from'?'2025-11-01':'2025-11-02'}),backend:x=>x,drawChart:(points,label)=>{rc.chart={points,label}},getJSON:async url=>{assert.match(url,/history-range/);return {items:[{observedAt:'2025-11-01T00:00:00Z',value:1.2},{observedAt:'2025-11-01T01:00:00Z',value:null}]} }});
+vm.runInContext(section('function showRiverStation(','function showRiverExtent('),rc);
+await rc.fetchRiverAndHistory({id:'A',name:'A',river:'R'},()=>true,'historical','ridge');
+check('historic river readings survive current feed failure and ignore nulls',()=>{assert.equal(rc.chart.points.length,1);assert.equal(rc.chart.points[0].value,1.2)});
+rc.chart=null;await rc.fetchRiverAndHistory({id:'A',name:'A',river:'R'},()=>false,'historical','ridge');
+check('superseded river request does not update chart',()=>assert.equal(rc.chart,null));
+console.log(tests.length+' behavioural regression tests passed');

@@ -76,3 +76,9 @@ button,input,select{font:inherit}button{cursor:pointer}button:focus-visible,inpu
 .history-date-row input[type=date]{display:block;width:100%;min-width:0;padding:8px 4px;background:white;border:1px solid #bbd2c3;border-radius:7px;color:#173c34;font-size:12px}
 .date-reset{margin-top:9px;border:1px solid #c6ddce;background:#fff;border-radius:7px;color:#176044;padding:7px 10px;font-size:11px;cursor:pointer}
 #history-date-help{margin:8px 0 0}
+
+/* Accessible status and feature controls. */
+.smallprint,.layer-copy small,.rail-label,.center-overline,.head-flex p,.metrics span,.chart-header span,.chart-footnote,.warning-card small,.right-rail h4{color:#50675d}
+#model-control[hidden]{display:none!important}
+.feature-list button{min-height:36px}
+@media(max-width:730px){.historical-date-controls,.source-freshness{grid-column:1/-1}.list-title{flex-wrap:wrap}.list-title input{max-width:100%;width:100%}}

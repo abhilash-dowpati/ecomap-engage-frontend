@@ -27,9 +27,11 @@
     <button type="button" id="history-reset" class="date-reset">Show all available dates</button>
     <p id="history-date-help" class="smallprint" role="status">Choose dates within the available historical data.</p>
   </section>
+  <div class="control-group" id="model-control" hidden><label for="forecast-model">Prediction model</label><select id="forecast-model"><option value="ridge">Ridge regression</option><option value="random_forest">Random forest</option></select></div>
   <div class="control-group"><label for="pollutant">Air-quality parameter</label><select id="pollutant"><option value="european_aqi">European AQI</option><option value="pm2_5">PM₂.₅</option><option value="pm10">PM₁₀</option><option value="nitrogen_dioxide">NO₂</option><option value="ozone">O₃</option></select></div>
   <p class="smallprint" id="date-range-note">Historical coverage depends on the selected layer. Experimental forecasts are generated using locally fitted models and past data only.</p>
   <div class="control-group"><label for="opacity">Layer opacity</label><input id="opacity" type="range" min="10" max="85" value="43"></div>
+  <label class="check"><input id="flood-toggle" type="checkbox" checked> Show official flood areas</label>
   <label class="check"><input id="auto-refresh" type="checkbox" checked> Auto refresh every 5 min</label>
   <div class="rule"></div>
   <button id="refresh" class="refresh">Refresh from source ↗</button>
@@ -43,8 +45,8 @@
 <section class="center" aria-label="Environmental map and visualisation">
  <div class="center-head"><div class="center-overline" id="layer-kicker">ENVIRONMENT / AIR QUALITY</div>
   <div class="head-flex"><div><h2 id="layer-heading">See the air around you.</h2><p id="layer-subtitle">CAMS · historical &amp; 72-hour forecast</p></div>
-  <div class="actions"><button id="reset-map">Reset map</button><button id="list-view">List view</button></div></div>
-  <div class="metrics"><div><strong id="mapped-count">—</strong><span>MAPPED FEATURES</span></div><div><strong id="data-count">—</strong><span>WITH DATA</span></div><div><strong id="time-label">Latest</strong><span>TIME VIEW</span></div></div>
+  <div class="actions"><button id="reset-map">Reset map</button><button id="list-view" aria-controls="list-panel" aria-expanded="false">List view</button></div></div>
+  <div class="metrics"><div><strong id="mapped-count">—</strong><span>MAPPED FEATURES</span></div><div><strong id="data-count">—</strong><span id="data-count-label">WITH DATA</span></div><div><strong id="time-label">Latest</strong><span>TIME VIEW</span></div></div>
  </div>
  <section class="bottom-chart" id="trend-panel"><div class="chart-header"><strong id="chart-title">Selected grid: historical AQI and ML forecast</strong><span id="chart-status">Loading latest AQI grid…</span></div><svg id="trend-chart" viewBox="0 0 720 190" aria-label="Historical and independently predicted time series" role="img"></svg><div class="chart-footnote" id="chart-footnote">The prediction is produced locally from historical values; it is not copied from a provider forecast.</div></section>
  <div class="map-frame"><div id="map" aria-label="Leaflet environmental map of Birmingham"></div>
@@ -52,17 +54,17 @@
   <div id="map-error" class="map-error" hidden>Map tiles unavailable. You can change the map style.</div>
   <select id="basemap-select" aria-label="Map background"><option value="topo">Topographic map</option><option value="osm">OpenStreetMap</option><option value="light">Light map</option></select>
  </div>
- <section id="list-panel" class="list-panel" hidden><div class="list-title"><h3>Mapped features</h3><input id="station-search" type="search" placeholder="Search stations"></div><div id="list-items"></div></section>
+ <section id="list-panel" class="list-panel" hidden><div class="list-title"><h3>Mapped features</h3><input id="station-search" type="search" placeholder="Search features" aria-label="Search mapped features"></div><div id="list-items"></div></section>
 
 </section>
 <aside class="right-rail" aria-label="Feature explorer and official warnings">
  <div class="rail-label">FEATURE EXPLORER</div>
  <h3>Choose a map feature</h3><p class="smallprint">Click an area or station to inspect its value, timestamp, trend and source.</p>
  <div class="info-banner">Predictions are labelled separately from observations. Missing inputs remain unavailable.</div>
- <div id="feature-details" class="feature-details"><p>Choose a map feature to view information.</p></div>
+ <div id="feature-details" class="feature-details" aria-live="polite"><p>Choose a map feature to view information.</p></div>
  <div class="rule"></div>
  <div class="rail-label">OFFICIAL FLOOD FEED</div>
- <h3>West Midlands warnings</h3><div id="flood-history-status" class="smallprint">Historical warning snapshots: checking available records…</div>
+ <h3>Official warnings · regional context</h3><div id="flood-history-status" class="smallprint">Historical warning snapshots: checking available records…</div>
  <svg id="flood-history-chart" role="img" aria-label="Recorded official flood warning snapshot trend" viewBox="0 0 290 85"></svg><div id="flood-status" class="smallprint">Loading official warnings…</div>
  <div id="warnings"></div>
  <div class="rule"></div>
