@@ -193,7 +193,7 @@ function setView(value){
    options=[...years].sort().reverse().map(y=>[String(y),String(y)]);
    if(!options.length)options=[["latest","Latest published"]];
  }else{
-   options=value==="forecast"?(selected==="river"?[[1,"Next monitoring interval"]]:[[24,"+24 hours"],[48,"+48 hours"],[72,"+72 hours"]]):value==="historical"?[[0,"Use calendar dates below"]]:[[0,"Latest available"]];
+   options=value==="forecast"?(selected==="river"?[[1,"Next monitoring interval"],[4,"+4 monitoring intervals"],[12,"+12 monitoring intervals"]]:[[24,"+24 hours"],[48,"+48 hours"],[72,"+72 hours"]]):value==="historical"?[[0,"Use calendar dates below"]]:[[0,"Latest available"]];
  }
  for(const [key,label] of options){const opt=el("option",label);opt.value=key;$("period").append(opt)}
  if([...$("period").options].some(o=>o.value===previous))$("period").value=previous;
@@ -400,13 +400,13 @@ function normalizeStation(station){if(!Number.isFinite(numeric(station.lat))||!N
 async function latestReading(station){const m=station.measure;if(!m?.["@id"])throw Error("No official level measure available");const u=new URL(m["@id"]);if(u.hostname!=="environment.data.gov.uk")throw Error("Unexpected reading source");u.protocol="https:";u.pathname=u.pathname.replace(/\/$/,"")+"/readings";u.search="?latest";const r=await getJSON(u.toString(),20000);return{reading:r.items?.[0]||null,measure:m}}
 function showRiverStation(s){
  selectedFeature={kind:"river",station:s};
- const request=++riverRequest,mode=view,period=selectedHistoryPeriod(),method=forecastModel;
- const active=()=>request===riverRequest&&selected==="river"&&selectedFeature?.station===s&&view===mode&&selectedHistoryPeriod()===period&&forecastModel===method;
+ const request=++riverRequest,mode=view,period=selectedHistoryPeriod(),method=forecastModel,steps=Number($("period").value)||1;
+ const active=()=>request===riverRequest&&selected==="river"&&selectedFeature?.station===s&&view===mode&&selectedHistoryPeriod()===period&&forecastModel===method&&(Number($("period").value)||1)===steps;
  info(s.name,["River: "+s.river,"Station reference: "+s.id,"Loading official data…"]);
  drawChart(null,"Loading river data for "+s.name);
- fetchRiverAndHistory(s,active,mode,method).catch(e=>{if(active()){info(s.name,["River: "+s.river,"Data unavailable: "+e.message]);drawChart(null,"River data unavailable")}});
+ fetchRiverAndHistory(s,active,mode,method,steps).catch(e=>{if(active()){info(s.name,["River: "+s.river,"Data unavailable: "+e.message]);drawChart(null,"River data unavailable")}});
 }
-async function fetchRiverAndHistory(s,active,mode,method){
+async function fetchRiverAndHistory(s,active,mode,method,steps){
  const latestPromise=latestReading(s).then(x=>({ok:true,...x}),e=>({ok:false,error:e.message}));
  const from=$("history-from").value,to=$("history-to").value;
  const range=mode==="historical"?from+" to "+to:"latest available";
@@ -436,14 +436,16 @@ async function fetchRiverAndHistory(s,active,mode,method){
  }catch(e){if(active())drawChart(null,"Historical readings unavailable: "+e.message)}
  if(mode==="forecast"&&active()){
   try{
-   const result=await getJSON(backend("/api/v1/predictions/river/"+encodeURIComponent(s.id)+"?days=14&method="+encodeURIComponent(method)),45000);
+   const result=await getJSON(backend("/api/v1/predictions/river/"+encodeURIComponent(s.id)+"?days=14&method="+encodeURIComponent(method)+"&steps="+steps),45000);
    if(!active())return;
    if(!result.available){setMsg("chart-status","River forecast unavailable · "+s.name);setMsg("chart-footnote","Prediction unavailable: "+safe(result.reason));return}
-   const fc=result.forecast,forecastTime=Date.parse(fc.forecastAt),forecastValue=numeric(fc.value);
-   if(!Number.isFinite(forecastTime)||!Number.isFinite(forecastValue))return;
-   drawChart([...points,{time:forecastTime,value:forecastValue,predicted:true}],"Experimental river forecast · "+s.name,
-    result.method+" · next monitoring interval ("+safe(result.cadenceMinutes)+" minutes) · forecast "+forecastValue.toFixed(3)+
-    " (station units) · one-step test MAE "+safe(result.testMAE)+" vs persistence "+safe(result.persistenceMAE)+" · RMSE "+safe(result.testRMSE)+" vs persistence "+safe(result.persistenceRMSE)+". Not an official flood warning.");
+   const future=(result.points||[result.forecast]).filter(Boolean).map(p=>({time:Date.parse(p.forecastAt),value:numeric(p.value),predicted:true})).filter(p=>Number.isFinite(p.time)&&Number.isFinite(p.value));
+   if(!future.length){setMsg("chart-footnote","No valid forecast points returned");return}
+   const anchor=Date.parse(result.forecast?.observedLast?.observedAt);
+   const history=points.filter(p=>!Number.isFinite(anchor)||p.time<=anchor);
+   drawChart([...history,...future],"Experimental river forecast · "+s.name,
+    result.method+" · "+safe(result.horizonSteps,steps)+" intervals ("+safe(result.horizonMinutes)+" minutes) · endpoint MAE "+safe(result.testMAE)+
+    " vs persistence "+safe(result.persistenceMAE)+" · RMSE "+safe(result.testRMSE)+" vs persistence "+safe(result.persistenceRMSE)+". Not an official flood warning.");
   }catch(e){if(active())setMsg("chart-footnote","Experimental river prediction unavailable: "+e.message);}
  }
  await showLatest;
@@ -921,7 +923,7 @@ $("history-reset").addEventListener("click",()=>{
  $("history-from").value="";$("history-to").value="";
  updateCalendar();onHistoryDateChange();
 });
-$("period").addEventListener("change",()=>{if(selected==="air"&&view==="forecast")loadAqiPredictionGrid();else if(view==="forecast"&&(selected==="carbon"||selected==="waste"))loadAnnualMLForecast();else render()});
+$("period").addEventListener("change",()=>{if(selected==="air"&&view==="forecast")loadAqiPredictionGrid();else if(view==="forecast"&&(selected==="carbon"||selected==="waste"))loadAnnualMLForecast();else if(selected==="river"&&selectedFeature?.kind==="river")showRiverStation(selectedFeature.station);else render()});
 $("pollutant").addEventListener("change",()=>{if(selected==="air"&&view==="forecast"){render();{const chosen=locateSelectedAQISample()||defaultAirSample();if(chosen)loadAQITrendForSample(chosen)}}else render()});
 $("opacity").addEventListener("input",render);
 $("reset-map").addEventListener("click",()=>{map.setView(CENTER,10);map.invalidateSize(true)});
