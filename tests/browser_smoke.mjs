@@ -89,8 +89,9 @@ await check('district_area_interaction',async()=>{
  return summary;
 });
 await check('flood_warning_panel',async()=>{
+ await page.waitForFunction(()=>{const t=document.querySelector('#flood-status')?.textContent||'';return t.trim()&&!/loading/i.test(t)},undefined,{timeout:50000});
  const text=await page.locator('#flood-status').innerText();
- if(/loading/i.test(text))throw Error('Feed still loading');
+ if(/unavailable/i.test(text))throw Error('Flood warning service unavailable: '+text);
  return {status:text,records:await page.locator('#warnings .warning-card').count()};
 });
 await check('historical_calendar',async()=>{
@@ -154,6 +155,33 @@ await check('aqi_observed_trend',async()=>{
  await page.locator('#time-view').selectOption('historical');
  await page.waitForFunction(()=>document.querySelector('#trend-chart path')?.getAttribute('d')?.length>20,undefined,{timeout:30000});
  return {chart:await page.locator('#chart-status').innerText(),paths:await page.locator('#trend-chart path').count()};
+});
+
+await check('annual_prediction_charts',async()=>{
+ const summary={};
+ for(const kind of ['carbon','waste']){
+  await page.locator('#layer-'+kind).click();
+  await page.locator('#time-view').selectOption('forecast');
+  await page.locator('#forecast-model').selectOption('ridge');
+  await page.locator('#period').selectOption('1');
+  await page.waitForFunction(k=>document.querySelector('#data-count')?.textContent?.trim()===(k==='carbon'?'7':'0'),kind,{timeout:60000});
+  if(!(await page.locator('#list-panel').isVisible()))await page.locator('#list-view').click();
+  await page.waitForFunction(()=>document.querySelectorAll('#list-items .feature-list button').length===7,undefined,{timeout:20000});
+  await page.locator('#list-items .feature-list button').first().click();
+  if(kind==='carbon'){
+   await page.waitForFunction(()=>document.querySelector('#trend-chart path[stroke-dasharray]'),undefined,{timeout:30000});
+  }else{
+   if(await page.locator('#trend-chart path[stroke-dasharray]').count())throw Error('Unvalidated waste forecast was plotted');
+  }
+  summary[kind]={details:await page.locator('#feature-details').innerText(),chart:await page.locator('#chart-status').innerText(),footnote:await page.locator('#chart-footnote').innerText()};
+ }
+ return summary;
+});
+await check('flood_snapshot_chart',async()=>{
+ await page.waitForFunction(()=>{const t=document.querySelector('#flood-history-status')?.textContent||'';return /saved nationwide warning snapshots|stored flood-warning snapshot/.test(t)},undefined,{timeout:60000});
+ const status=await page.locator('#flood-history-status').innerText();
+ if(/saved nationwide/.test(status)&&!(await page.locator('#flood-history-chart path').count()))throw Error('Snapshot trend path missing');
+ return {status,paths:await page.locator('#flood-history-chart path').count()};
 });
 await page.screenshot({path:'ecomap-live-browser.png',fullPage:true});
 fs.writeFileSync('browser_audit.json',JSON.stringify(report,null,2));
