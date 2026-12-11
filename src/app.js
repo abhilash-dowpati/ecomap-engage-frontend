@@ -438,12 +438,12 @@ async function fetchRiverAndHistory(s,active,mode,method){
   try{
    const result=await getJSON(backend("/api/v1/predictions/river/"+encodeURIComponent(s.id)+"?days=14&method="+encodeURIComponent(method)),45000);
    if(!active())return;
-   if(!result.available){setMsg("chart-footnote","Prediction unavailable: "+safe(result.reason));return}
+   if(!result.available){setMsg("chart-status","River forecast unavailable · "+s.name);setMsg("chart-footnote","Prediction unavailable: "+safe(result.reason));return}
    const fc=result.forecast,forecastTime=Date.parse(fc.forecastAt),forecastValue=numeric(fc.value);
    if(!Number.isFinite(forecastTime)||!Number.isFinite(forecastValue))return;
    drawChart([...points,{time:forecastTime,value:forecastValue,predicted:true}],"Experimental river forecast · "+s.name,
     result.method+" · next monitoring interval ("+safe(result.cadenceMinutes)+" minutes) · forecast "+forecastValue.toFixed(3)+
-    " (station units) · one-step test MAE "+safe(result.testMAE)+" vs persistence "+safe(result.persistenceMAE)+". Not an official flood warning.");
+    " (station units) · one-step test MAE "+safe(result.testMAE)+" vs persistence "+safe(result.persistenceMAE)+" · RMSE "+safe(result.testRMSE)+" vs persistence "+safe(result.persistenceRMSE)+". Not an official flood warning.");
   }catch(e){if(active())setMsg("chart-footnote","Experimental river prediction unavailable: "+e.message);}
  }
  await showLatest;
@@ -552,7 +552,7 @@ function showDataset(kind){
    row.valid?(view==="forecast"?"Experimental forecast: ":"Published value: ")+row.value.toFixed(1)+" "+unit:(view==="forecast"?row.forecast?.reason||"Prediction pending or unavailable":"No verified record for this period"),
    "Publisher: "+safe(spec?.publisher),
    "Annual reporting period; not a live sensor reading."];
-  if(view==="forecast"&&row.forecast?.validation){const v=row.forecast.validation;lines.push("Model: "+safe(row.forecast.model),"Held-out one-year MAE: "+safe(v.MAE)+" "+unit,"Persistence MAE: "+safe(v.persistenceMAE)+" "+unit,"Holdout years: "+safe(v.holdoutYears?.join(", ")),"Multi-year horizon has not been separately validated.");}
+  if(view==="forecast"&&row.forecast?.validation){const v=row.forecast.validation;const hv=row.forecast.horizonValidation;lines.push("Model: "+safe(row.forecast.model),"Held-out one-year MAE: "+safe(v.MAE)+" "+unit,"Persistence MAE: "+safe(v.persistenceMAE)+" "+unit,"Holdout years: "+safe(v.holdoutYears?.join(", ")));if(hv?.available)lines.push(hv.horizonYears+"-year MAE: "+safe(hv.modelMAE)+" "+unit,"RMSE: "+safe(hv.modelRMSE)+" "+unit,"Persistence MAE at horizon: "+safe(hv.persistenceMAE)+" "+unit,"Held-out origins: "+safe(hv.testOrigins));else lines.push("Requested horizon validation unavailable: "+safe(hv?.reason,"not returned by backend"));}
   info(areaName,lines);
   const source=el("a","Official data source ↗");
   source.href=spec?.sourceUrl||"#";source.target="_blank";source.rel="noopener noreferrer";
@@ -564,7 +564,7 @@ function showDataset(kind){
    const future=row.forecast.forecasts.map(p=>({time:Date.UTC(p.year,0,1),value:numeric(p.value),predicted:true})).filter(p=>Number.isFinite(p.value));
    drawChart([...annual,...future],"Experimental annual forecast · "+areaName,"Green: published records. Orange dashed: experimental projections. "+future.length+" future year(s); not official statistics.");
   }else drawChart(annual,annual.length>=2?"Published annual trend · "+areaName:"Annual record · "+areaName,
-   annual.length>=2?"Annual records, "+unit+". No missing-year interpolation.":"A trend requires two or more published years. No forecast is inferred from a single reading.");
+   view==="forecast"?"Forecast unavailable: "+safe(row.forecast?.reason,"awaiting sufficient validated data")+". Published records only.":annual.length>=2?"Annual records, "+unit+". No missing-year interpolation.":"A trend requires two or more published years. No forecast is inferred from a single reading.");
   if(zoom){const bounds=L.geoJSON(row.feature).getBounds();if(bounds.isValid())map.fitBounds(bounds,{padding:[32,32],maxZoom:11})}
  }
  for(const row of prepared){
