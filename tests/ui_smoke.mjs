@@ -25,3 +25,12 @@ assert.ok(js.includes('updateCalendar()'));
 assert.ok(js.includes('onHistoryDateChange'));
 assert.ok(!js.includes('for(const id of ["history-from","history-to"])'));
 console.log('UI source checks passed: event IDs, chart/map and five-layer endpoints');
+
+assert.ok(ids.has("forecast-model"));
+assert.ok(ids.has("flood-toggle"));
+assert.ok(ids.has("data-count-label"));
+assert.ok(js.includes("Next monitoring interval"));
+assert.ok(js.includes("function renderAirList()"));
+assert.ok(js.includes("forecastYear"));
+assert.ok(js.includes("stroke-dasharray"));
+assert.ok(js.includes("riverRequest"));

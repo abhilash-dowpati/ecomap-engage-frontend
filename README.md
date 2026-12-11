@@ -12,10 +12,10 @@ Interactive three-column environmental monitoring prototype with Leaflet, histor
 
 | Layer | Spatial unit | Source | Period |
 |---|---|---|---|
-| River monitoring | Environment Agency station points | Environment Agency | Latest readings, observed historical series (up to 14 recent days from API), experimental one-step forecast where validated |
+| River monitoring | Environment Agency station points | Environment Agency | Latest readings, observed historical series (up to 14 recent days from API), experimental one-step forecast labelled as next monitoring interval |
 | Flood warnings | Official flood warning polygons | Environment Agency | Current alerts plus stored collection-time snapshot trends (not a complete archive) |
 | Air quality | Display sample rectangles centred on model query locations | Open-Meteo / CAMS Europe | Current, available historical model series and 72-hour model forecast |
-| Carbon emissions | Seven metropolitan local authority districts | DESNZ | Published annual emissions per capita; currently 2024 for all seven |
+| Carbon emissions | Seven metropolitan local authority districts | DESNZ | Published annual emissions per capita; 2005–2024 for all seven |
 | Waste management | Identical seven district boundaries | Defra | Household recycling rates for 2024/25 and verified 2023/24 district records where available |
 
 The same district geometries and codes are reused for carbon and waste, with separate colour legends. Missing years and district values must remain unavailable. Display grid rectangles are illustrative sample positions, not original atmospheric grid cells. Annual statistics are **not live sensor readings**. Air quality values are model estimates.
@@ -44,7 +44,7 @@ Open `http://localhost:5173`. Configure the backend URL in `src/config.js`. No b
 ## Data interpretation and limitations
 
 - A selected calendar date never implies an annual DESNZ or Defra observation was collected on that date. Reporting periods are calendar years for emissions and financial years for recycling.
-- The district comparison currently has one carbon year. A genuine multi-year carbon trend for each district requires more verified annual records from the full DESNZ historical dataset.
+- The district carbon dataset contains 20 annual values per authority (2005–2024). Verify against the linked official source before formal evaluation.
 - Historical Defra coverage is incomplete; one district may lack the earlier period.
 - Water-level forecasts use an experimental held-out evaluated model, where the server has sufficient continuous readings; they are not flood alerts.
 - Source failures, unavailable official geometry and missing observations should be reported rather than replaced with invented figures.
