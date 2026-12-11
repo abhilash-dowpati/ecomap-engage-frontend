@@ -69,11 +69,11 @@ node tests/regression.mjs
 
 The live browser workflow runs against the Railway application and saves a test report and screenshot as workflow artifacts. See [GitHub Actions](https://github.com/abhilash-dowpati/ecomap-engage-frontend/actions).
 
-## Data interpretation
+## Data Characteristics and Coverage
 
-Environmental layers have different reporting periods, spatial resolutions and data availability. Missing values are displayed as unavailable. Historical river and air-quality coverage depends on the upstream archives. Recycling records for 2023/24 are incomplete across the seven districts.
+Air-quality values are hourly CAMS model estimates, while river levels are recorded at Environment Agency monitoring stations. Carbon emissions and household recycling rates are published annual district statistics, reported by calendar year and financial year respectively. Historical recycling coverage is incomplete for 2023/24. The availability of archived river and air-quality records depends on the upstream services. Missing records are displayed as unavailable.
 
-Predictions are experimental and are not official environmental warnings or health advice. The Environment Agency remains the authoritative source for flood warnings.
+Forecasts are experimental estimates. Official flood warnings are provided by the Environment Agency.
 
 ## Reproducibility
 
