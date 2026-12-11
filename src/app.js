@@ -880,8 +880,7 @@ function drawForecastChart(history,forecast,metadata){
  svg.appendChild(svgNode("text",{x:485,y:178,fill:"#6e847a","font-size":10},until));
  setMsg("chart-status",metadata.model+" · "+metadata.horizonHours+"-hour prediction · "+currentPollutant()+(currentPollutant()==="european_aqi"?" (index)":" (µg/m³)"));
  setMsg("chart-footnote","Green: historical CAMS model estimates. Orange dashed: locally trained predictions. "+
- "One-hour holdout MAE "+safe(metadata.validation?.modelMAE)+", persistence "+safe(metadata.validation?.persistenceMAE)+
- ". The displayed multi-hour horizon has not been separately validated.");
+ (metadata.horizonValidation?.available ? metadata.horizonHours+"-hour MAE "+safe(metadata.horizonValidation.modelMAE)+", RMSE "+safe(metadata.horizonValidation.modelRMSE)+", persistence MAE "+safe(metadata.horizonValidation.persistenceMAE)+" · "+safe(metadata.horizonValidation.testOrigins)+" held-out origins. CAMS estimates, not sensor truth." : "One-hour holdout MAE "+safe(metadata.validation?.modelMAE)+", persistence "+safe(metadata.validation?.persistenceMAE)+". Requested horizon validation unavailable: "+safe(metadata.horizonValidation?.reason,"not returned by backend")));
 }
 async function refreshSourceStatus(){
  const panel=$("source-status-entries");if(!panel)return;
